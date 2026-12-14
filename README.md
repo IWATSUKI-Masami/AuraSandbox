@@ -83,14 +83,19 @@ $adb = "C:\Program Files\Unity\Hub\Editor\6000.6.11f1\Editor\Data\PlaybackEngine
 - パネル：上のタイトルバーで移動、右下の角で拡大縮小。手で置いた場所にとどまる
   - ◀ Scene / Scene ▶：シーンの切り替え　In front：いま見ている方向に置き直す（パネルも目の前に戻る）
   - Floor ▲▼：床の高さを 5cm ずつ補正　Reset：読み直し（物体を写真どおりの位置に戻す）
+  - ● Rec：画面録画の開始・停止（下の「録画」）
 
 ## 録画（デモ映像）
 
-AURA は **Android の画面録画で、カメラ映像（部屋）と 3D が合成された映像が録れる**（2026-12-14 に確認、1920×1200）。
-光学透過なので目には景色が直接届いているが、録画にはパススルーカメラの映像が使われる。アプリ側の録画ボタンは要らない
-（XREAL 版の「● Rec」は XREAL SDK の機能で、Android XR では使えない）。
+AURA では、Android の画面録画で **パススルーのカメラ映像と 3D が合成された映像**が録れる（2026-12-14 に確認）。
+光学透過なので目には景色が直接届いているが、録画にはパススルーカメラの映像が使われる。録り方は 3 つ。
 
-**AURA だけで録る（クイック設定）**：クイック設定の「スクリーン レコーダー」で開始・停止する（ランチャー右上の調整アイコン、
+**アプリの「● Rec」**（パネルの下の段）：押すとシステムの確認ダイアログが出るので「開始」を押す。ボタンが「■ Stop」になったら録画中で、
+もう一度押すと止まる。1920×1200 で `/sdcard/Movies/Rehere/Rehere_<日時>.mp4` に保存される（ギャラリーにも出る）。
+Android の決まりで、確認ダイアログは録画のたびに出る。仕組みは MediaProjection の前面サービス
+（`Assets/Plugins/Android/*.java`、manifest は `RehereRecorder.androidlib`、Unity 側は `Assets/Rehere/Scripts/RehereAuraRecorder.cs`）。
+
+**クイック設定**：クイック設定の「スクリーン レコーダー」で開始・停止する（ランチャー右上の調整アイコン、
 または PC から `adb shell cmd statusbar expand-settings` で開ける）。1920×1080 で `/sdcard/Movies/screen-<日時>.mp4` に保存され、
 長さの制限もない（74 秒で確認）。システムの画面（設定やランチャー）も映るので、編集で切る。
 

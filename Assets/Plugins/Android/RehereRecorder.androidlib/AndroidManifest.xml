@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Screen recording for Rehere (classes in Assets/Plugins/Android/*.java) -->
+<manifest xmlns:android="http://schemas.android.com/apk/res/android" package="com.iwatsuki.rehere.recorder">
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MEDIA_PROJECTION" />
+    <application>
+        <activity android:name="com.iwatsuki.rehere.RehereRecordConsentActivity"
+            android:theme="@android:style/Theme.Translucent.NoTitleBar"
+            android:excludeFromRecents="true"
+            android:exported="false" />
+        <service android:name="com.iwatsuki.rehere.RehereRecorderService"
+            android:foregroundServiceType="mediaProjection"
+            android:exported="false" />
+    </application>
+</manifest>

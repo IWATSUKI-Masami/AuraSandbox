@@ -4,7 +4,9 @@ using Unity.XR.CoreUtils;
 using UnityEditor;
 using UnityEditor.SceneManagement;
 using UnityEngine;
+using UnityEngine.Events;
 using UnityEngine.EventSystems;
+using UnityEngine.UI;
 using UnityEngine.XR.ARFoundation;
 using UnityEngine.XR.ARSubsystems;
 using UnityEngine.XR.Interaction.Toolkit.UI;
@@ -51,7 +53,10 @@ namespace AuraSandbox.Rehere.Editor
             RequestPlanePermission();
             CreateEventSystem();
 
-            RehereSceneSetup.Create(head, planes, PanelPosition, LoadBundledScenes());
+            var recorder = new GameObject("Rehere Recorder").AddComponent<RehereAuraRecorder>();
+            RehereSceneSetup.Create(head, planes, PanelPosition, LoadBundledScenes(),
+                new (string, UnityAction)[] { (RecordLabel, recorder.Toggle) });
+            ConnectRecordLabel(recorder);
 
             IncludeShaders(RuntimeShaders);
             EditorSceneManager.SaveScene(scene);
@@ -128,6 +133,18 @@ namespace AuraSandbox.Rehere.Editor
             var scenes = new System.Collections.Generic.List<EditorBuildSettingsScene> { new EditorBuildSettingsScene(path, true) };
             scenes.AddRange(EditorBuildSettings.scenes.Where(s => s.path != path));
             EditorBuildSettings.scenes = scenes.ToArray();
+        }
+
+        const string RecordLabel = "● Rec";
+
+        /// <summary>The recorder shows its state (● Rec / ■ Stop) on its button.</summary>
+        static void ConnectRecordLabel(RehereAuraRecorder recorder)
+        {
+            var button = GameObject.Find($"{RecordLabel} Button")
+                ?? throw new System.InvalidOperationException("The record button was not created.");
+            var so = new SerializedObject(recorder);
+            so.FindProperty("label").objectReferenceValue = button.GetComponentInChildren<Text>();
+            so.ApplyModifiedPropertiesWithoutUndo();
         }
     }
 }
