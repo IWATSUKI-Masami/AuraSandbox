@@ -84,6 +84,20 @@ $adb = "C:\Program Files\Unity\Hub\Editor\6000.6.11f1\Editor\Data\PlaybackEngine
   - ◀ Scene / Scene ▶：シーンの切り替え　In front：いま見ている方向に置き直す（パネルも目の前に戻る）
   - Floor ▲▼：床の高さを 5cm ずつ補正　Reset：読み直し（物体を写真どおりの位置に戻す）
 
+## 録画（デモ映像）
+
+AURA 版には録画ボタンがない。XREAL 版の「● Rec」は XREAL SDK のキャプチャ機能を使っていて、Android XR（OpenXR）では使えないため。
+AURA は光学透過なので、現実の景色はカメラを通らず目に直接届いている。部屋に実物大のシーンがある映像を撮るには、次のどれかになる。
+
+| 方法 | 映るもの | 状況 |
+|---|---|---|
+| **スマホでレンズ越しに撮る** | 見えているとおり（部屋＋3D） | 一番手軽。スマホを片目の位置に固定し、ピントと露出を固定（長押しで AE/AF ロック）。明るすぎる部屋では 3D が薄くなる |
+| AURA 本体の画面録画（クイック設定、または `adb shell screenrecord`） | 3D だけの可能性が高い | **未確認**。何が映るか試す必要がある |
+| 第三者視点の映像と組み合わせる | 操作している人＋上のどちらか | 「手でつまんで動かしている」ことが伝わりやすい。動画編集で並べるかワイプにする |
+
+カメラ映像と 3D を合成した録画が要るときは、XREAL 版を One Pro + Eye で使う（[XrealBeamSandbox の README](https://github.com/IWATSUKI-Masami/XrealBeamSandbox#録画デモ映像) の「録画」）。
+ただし AURA ではなく XREAL の別機種の映像になる。
+
 ## 実機で分かった注意点（2026-12-10）
 
 - 手の「狙い」は MetaAimHand と HandInteraction（`pointerPosition`）から届き、XRHandDevice の aim は 0 のまま。XRI の Hand Aim の割り当てに `<HandInteraction>` を追加している
