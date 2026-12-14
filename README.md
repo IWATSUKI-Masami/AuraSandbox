@@ -86,17 +86,21 @@ $adb = "C:\Program Files\Unity\Hub\Editor\6000.6.11f1\Editor\Data\PlaybackEngine
 
 ## 録画（デモ映像）
 
-AURA 版には録画ボタンがない。XREAL 版の「● Rec」は XREAL SDK のキャプチャ機能を使っていて、Android XR（OpenXR）では使えないため。
-AURA は光学透過なので、現実の景色はカメラを通らず目に直接届いている。部屋に実物大のシーンがある映像を撮るには、次のどれかになる。
+AURA は **Android の画面録画で、カメラ映像（部屋）と 3D が合成された映像が録れる**（2026-12-14 に確認、1920×1200）。
+光学透過なので目には景色が直接届いているが、録画にはパススルーカメラの映像が使われる。アプリ側の録画ボタンは要らない
+（XREAL 版の「● Rec」は XREAL SDK の機能で、Android XR では使えない）。
 
-| 方法 | 映るもの | 状況 |
-|---|---|---|
-| **スマホでレンズ越しに撮る** | 見えているとおり（部屋＋3D） | 一番手軽。スマホを片目の位置に固定し、ピントと露出を固定（長押しで AE/AF ロック）。明るすぎる部屋では 3D が薄くなる |
-| AURA 本体の画面録画（クイック設定、または `adb shell screenrecord`） | 3D だけの可能性が高い | **未確認**。何が映るか試す必要がある |
-| 第三者視点の映像と組み合わせる | 操作している人＋上のどちらか | 「手でつまんで動かしている」ことが伝わりやすい。動画編集で並べるかワイプにする |
+PC から録る（コンピュートパックを USB でつないだ状態で）:
 
-カメラ映像と 3D を合成した録画が要るときは、XREAL 版を One Pro + Eye で使う（[XrealBeamSandbox の README](https://github.com/IWATSUKI-Masami/XrealBeamSandbox#録画デモ映像) の「録画」）。
-ただし AURA ではなく XREAL の別機種の映像になる。
+```powershell
+& $adb shell screenrecord --time-limit 60 /sdcard/rehere.mp4     # 最長 180 秒。Ctrl+C で早めに止められる
+& $adb pull /sdcard/rehere.mp4 .
+```
+
+- 既定の画面と、グラスの画面（`adb shell cmd display get-displays` の "XREAL 1 Ultra"、`--display-id <uniqueId の数字>`）のどちらでも同じ合成映像が録れた
+- パネルや手のレイも映る。音声は入らない
+- AURA 本体のクイック設定の画面録画（ケーブルなしで録れる）は未確認
+- 第三者視点（操作している人）の映像と並べると、「手でつまんで動かしている」ことが伝わりやすい
 
 ## 実機で分かった注意点（2026-12-10）
 
