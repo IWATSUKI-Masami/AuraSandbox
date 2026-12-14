@@ -94,7 +94,7 @@ AURA では、Android の画面録画で **パススルーのカメラ映像と 
 
 **デモ映像**（2026-12-14、「● Rec」で撮影、30 秒、1920×1200）: cafe-couple のシーンを研究室の本棚の前に置き、
 パネルを脇へ寄せて部屋を見回してから、近づいてテーブルのカップをのぞき込む。動画は大きいので git には入れず、
-Rehere の `recordings/aura_demo_Rehere_20261214_142209.mp4` に置いている（説明は [Rehere の README](https://github.com/IWATSUKI-Masami/Rehere#録画デモ映像)）。
+[YouTube](https://youtu.be/hkO6dlGJTVY) で見られる（元のファイルは Rehere の `recordings/aura_demo_Rehere_20261214_142209.mp4`）（説明は [Rehere の README](https://github.com/IWATSUKI-Masami/Rehere#録画デモ映像)）。
 
 録り方は 3 つ。
 
