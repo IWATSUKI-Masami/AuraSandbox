@@ -23,14 +23,15 @@ namespace TekkyuAR.Editor
         [MenuItem("Tools/TekkyuAR/Build APK")]
         public static void BuildMenu() => Build();
 
-        public static string Build()
+        /// <param name="rebuildScene">False keeps the scene as it is on disk (for a test build that added something to it).</param>
+        public static string Build(bool rebuildScene = true)
         {
             var profile = AssetDatabase.LoadAssetAtPath<BuildProfile>(ProfilePath)
                 ?? throw new FileNotFoundException("The Android XR build profile is missing.", ProfilePath);
             if (BuildProfile.GetActiveBuildProfile() != profile)
                 throw new System.InvalidOperationException("Switch to the Android XR build profile first (File > Build Profiles).");
 
-            TekkyuARSceneBuilder.Build();
+            if (rebuildScene) TekkyuARSceneBuilder.Build();
 
             var target = NamedBuildTarget.Android;
             var savedId = PlayerSettings.GetApplicationIdentifier(target);

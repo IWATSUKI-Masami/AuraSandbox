@@ -3,7 +3,9 @@
     "rootNamespace": "TekkyuAR",
     "references": [
         "Unity.XR.Interaction.Toolkit",
-        "UnityEngine.UI"
+        "UnityEngine.UI",
+        "Unity.XR.Hands",
+        "Unity.XR.CoreUtils"
     ],
     "includePlatforms": [],
     "excludePlatforms": [],

@@ -31,11 +31,16 @@ namespace TekkyuAR
 
         /// <summary>Centre of a cell, in cells, with the cube centred on the origin.</summary>
         public static Vector3 CellCenter(Maze maze, Vector3Int cell) =>
-            (Vector3)cell - Vector3.one * ((maze.Size - 1) * 0.5f);
+            (Vector3)cell - Offset(maze);
 
         /// <summary>The cell that contains a point given in cells from the cube centre.</summary>
         public static Vector3Int CellAt(Maze maze, Vector3 local) =>
-            Vector3Int.RoundToInt(local + Vector3.one * ((maze.Size - 1) * 0.5f));
+            Vector3Int.RoundToInt(local + Offset(maze));
+
+        /// <summary>Half the size of the maze in cells, on each axis.</summary>
+        public static Vector3 HalfExtents(Maze maze) => (Vector3)maze.Dimensions * 0.5f;
+
+        static Vector3 Offset(Maze maze) => ((Vector3)maze.Dimensions - Vector3.one) * 0.5f;
 
         /// <summary>Creates the visible walls, edges and markers under the parent, whose scale is one cell. Returns the goal marker.</summary>
         public static Transform BuildVisual(Maze maze, Transform parent, MazeMaterials materials)
@@ -46,7 +51,7 @@ namespace TekkyuAR
                 var (center, size) = WallBox(maze, cell, direction);
                 CreateBox("Wall", parent, center, size, material);
             }
-            foreach (var (center, size) in Edges(maze.Size))
+            foreach (var (center, size) in Edges(maze.Dimensions))
                 CreateBox("Edge", parent, center, size, materials.edge);
 
             CreateMarker("Start", parent, CellCenter(maze, maze.Start), materials.start);
@@ -80,23 +85,22 @@ namespace TekkyuAR
             return (center, size);
         }
 
-        /// <summary>The 12 edges of the cube, drawn brighter so its shape reads on see-through glasses.</summary>
-        static IEnumerable<(Vector3, Vector3)> Edges(int size)
+        /// <summary>The 12 edges of the box, drawn brighter so its shape reads on see-through glasses.</summary>
+        static IEnumerable<(Vector3, Vector3)> Edges(Vector3Int dimensions)
         {
-            var h = size * 0.5f + WallThickness * 0.5f;
-            var length = size + WallThickness + EdgeThickness;
+            var h = (Vector3)dimensions * 0.5f + Vector3.one * (WallThickness * 0.5f);
             for (var axis = 0; axis < 3; axis++)
             for (var a = -1; a <= 1; a += 2)
             for (var b = -1; b <= 1; b += 2)
             {
                 var center = axis switch
                 {
-                    0 => new Vector3(0, a * h, b * h),
-                    1 => new Vector3(a * h, 0, b * h),
-                    _ => new Vector3(a * h, b * h, 0),
+                    0 => new Vector3(0, a * h.y, b * h.z),
+                    1 => new Vector3(a * h.x, 0, b * h.z),
+                    _ => new Vector3(a * h.x, b * h.y, 0),
                 };
                 var extent = Vector3.one * EdgeThickness;
-                extent[axis] = length;
+                extent[axis] = dimensions[axis] + WallThickness + EdgeThickness;
                 yield return (center, extent);
             }
         }

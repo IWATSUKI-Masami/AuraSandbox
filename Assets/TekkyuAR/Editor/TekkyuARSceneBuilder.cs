@@ -51,10 +51,26 @@ namespace TekkyuAR.Editor
             m.FindPropertyRelative("ball").objectReferenceValue = materials.ball;
             m.FindPropertyRelative("start").objectReferenceValue = materials.start;
             m.FindPropertyRelative("goal").objectReferenceValue = materials.goal;
+            so.FindProperty("boxTrackerSource").objectReferenceValue = AddBoxTracker(game.gameObject);
             so.ApplyModifiedPropertiesWithoutUndo();
 
             EditorSceneManager.SaveScene(scene);
             Debug.Log($"[TekkyuAR] AURA scene saved: {ScenePath}");
+        }
+
+        /// <summary>
+        /// The camera tracker needs OpenCV for Unity (a paid asset, not in the repository). It is found by
+        /// name, so the scene still builds, with the virtual cube only, where the asset is missing.
+        /// </summary>
+        static MonoBehaviour AddBoxTracker(GameObject host)
+        {
+            var type = System.Type.GetType("TekkyuAR.Vision.ArucoBoxTracker, TekkyuAR.Vision");
+            if (type == null)
+            {
+                Debug.LogWarning("[TekkyuAR] OpenCV for Unity is not imported: the real-box mode is left out.");
+                return null;
+            }
+            return (MonoBehaviour)host.AddComponent(type);
         }
 
         /// <summary>The HUD is a uGUI canvas: the hand rays press its buttons through the XR UI input module.</summary>

@@ -1,4 +1,5 @@
 using System.Collections;
+using TekkyuAR.Box;
 using UnityEngine;
 using UnityEngine.Events;
 using UnityEngine.XR.Interaction.Toolkit;
@@ -11,6 +12,7 @@ namespace TekkyuAR
     /// TekkyuAR for XREAL AURA: a see-through cube holds a 3D maze and a steel ball. Grab the cube
     /// with one or both hands and turn it so the ball rolls from the blue start to the green goal.
     /// The clock starts at the first grab; the best time per maze size is kept on the device.
+    /// In box mode the maze fills a real box with ArUco markers on its faces, followed by the camera.
     /// </summary>
     public sealed class TekkyuGame : MonoBehaviour
     {
@@ -22,10 +24,17 @@ namespace TekkyuAR
         [SerializeField] float placeDistance = 0.5f;
         [SerializeField] float placeDrop = 0.08f;
         [SerializeField] float nextMazeDelay = 3f;
+        [Tooltip("Follows a real box (an IBoxTracker). Without one, only the virtual cube is offered.")]
+        [SerializeField] MonoBehaviour boxTrackerSource;
+        [Tooltip("Wanted cell size in a real box, metres; each side gets a whole number of cells.")]
+        [SerializeField] float boxCellTarget = 0.018f; // a business-card box (95×60×28 mm) gets 5×3×2 cells
+        [SerializeField] float virtualInertia = 0.3f;
 
         const int PhysicsLayer = 2; // Ignore Raycast; the hand rays never reach the physics copy because it is far below
         static readonly Vector3 PhysicsOrigin = new Vector3(0f, -1000f, 0f);
         const float HudGap = 0.04f;       // metres above the cube
+        const float HudDistance = 0.6f;   // box mode: the panel in front of the eyes...
+        const float HudDrop = 0.22f;      // ...below them, under the box held at eye level
         const float PhysicsRate = 90f;    // steps per second, the display rate of the glasses
         const string BestKeyPrefix = "TekkyuAR.Best.";
 
@@ -44,8 +53,27 @@ namespace TekkyuAR
         State state;
         float elapsed;
         Coroutine nextMaze;
+        IBoxTracker tracker;
+        Transform shownBall;
+        MountCalibrator calibrator;
+        BoxGuide fitGuide;
+        int calibTarget = -1; // the corner the player is asked to touch, kept until it is touched   // over the real box while calibrating
+        BoxGuide demoGuide;  // beside the panel while learning: shows how to turn the box
+        const float DemoAbovePanel = 0.07f;      // metres
+        const float DemoStepSeconds = 1.3f;
+        static readonly Vector3 DemoSize = new Vector3(0.094f, 0.061f, 0.028f);
+        // Face on, then tilted to show each edge face with it; then the back the same way
+        static readonly Vector3[] DemoTurns =
+        {
+            new Vector3(0, 0, 0), new Vector3(40, 0, 0), new Vector3(0, 0, 0), new Vector3(0, 40, 0),
+            new Vector3(0, 0, 0), new Vector3(-40, 0, 0), new Vector3(0, 0, 0), new Vector3(0, -40, 0),
+            new Vector3(0, 180, 0), new Vector3(40, 180, 0), new Vector3(0, 180, 0), new Vector3(0, 220, 0),
+            new Vector3(0, 180, 0), new Vector3(-40, 180, 0), new Vector3(0, 180, 0), new Vector3(0, 140, 0),
+        };
+        bool boxMode;
+        Vector3 cellSize;
 
-        float CellSize => cubeEdge / mazeSize;
+        bool BoxReady => boxMode && tracker.Model != null;
 
         void Awake()
         {
@@ -63,29 +91,144 @@ namespace TekkyuAR
             CreateCube();
             physicsRoot = new GameObject("Maze Physics") { layer = PhysicsLayer }.transform;
             physicsRoot.position = PhysicsOrigin;
+            gameObject.AddComponent<HiddenHands>();
             ball = gameObject.AddComponent<BallSimulation>();
+            tracker = boxTrackerSource as IBoxTracker;
+            if (tracker != null)
+            {
+                calibrator = gameObject.AddComponent<MountCalibrator>();
+                tracker.ModelLearned += _ => { if (boxMode) BuildMaze(); };
+                boxMode = true;
+            }
             hud = TekkyuHud.Create(font, head, new (string, UnityAction)[]
             {
-                ("New", NewMaze), ("Reset", ResetBall), (SizeLabel(), CycleSize), ("Here", PlaceInFront),
+                ("New", NewMaze), ("Reset", ResetBall), ("", ThirdButton), ("", FourthButton), ("", ToggleMode),
             });
-            hud.Follow(cube, cubeEdge * 0.5f + HudGap + TekkyuHud.HalfHeightMetres);
-            BuildMaze();
+            fitGuide = BoxGuide.Create("Calibration Box", cube, materials.edge);
+            demoGuide = BoxGuide.Create("How To Turn The Box", null, materials.edge);
+            demoGuide.SetSize(DemoSize);
+            demoGuide.ClearCorners();
+            fitGuide.gameObject.SetActive(false);
+            demoGuide.gameObject.SetActive(false);
+            ApplyMode();
         }
 
         IEnumerator Start()
         {
             // The head pose arrives a few frames after the session starts
             for (var i = 0; i < 30 && head.transform.localPosition == Vector3.zero; i++) yield return null;
-            PlaceInFront();
+            if (!boxMode) PlaceInFront();
         }
 
         void Update()
         {
+            if (boxMode) FollowBox();
+            ShowMode();
             if (maze == null || !ball.IsReady) return;
             AnimateGoal();
-            if (state == State.Playing) elapsed += Time.deltaTime;
+            if (state == State.Playing && !ball.Paused) elapsed += Time.deltaTime;
             hud.SetTime(elapsed);
+        }
 
+        /// <summary>
+        /// What the box is doing now. Only Play moves the ball and the clock: the box is turned around
+        /// while learning and while calibrating, and the ball must not roll off then.
+        /// </summary>
+        enum BoxStep { Play, Learn, Calibrate, Lost }
+
+        BoxStep CurrentStep()
+        {
+            if (!boxMode) return BoxStep.Play;
+            if (tracker.Model == null) return BoxStep.Learn;
+            if (calibrator.IsActive) return BoxStep.Calibrate;
+            return tracker.IsTracking ? BoxStep.Play : BoxStep.Lost;
+        }
+
+        /// <summary>Lights the button of the running mode, names the mode on the panel and pauses the ball.</summary>
+        void ShowMode()
+        {
+            var step = CurrentStep();
+            if (ball.IsReady) ball.Paused = step != BoxStep.Play;
+            hud.SetButtonActive(2, boxMode && step == BoxStep.Learn);
+            hud.SetButtonActive(3, boxMode && step == BoxStep.Calibrate);
+            demoGuide.gameObject.SetActive(boxMode && step == BoxStep.Learn);
+            if (!boxMode) { fitGuide.gameObject.SetActive(false); return; }
+            hud.SetButtonLabel(3, step == BoxStep.Calibrate ? "Stop" : "Calib");
+            if (step == BoxStep.Learn) TurnDemo();
+        }
+
+        /// <summary>The small wire box above the panel turns through the views the camera needs.</summary>
+        void TurnDemo()
+        {
+            var t = Time.time / DemoStepSeconds;
+            var from = DemoTurns[(int)t % DemoTurns.Length];
+            var to = DemoTurns[((int)t + 1) % DemoTurns.Length];
+            var blend = Mathf.SmoothStep(0f, 1f, Mathf.Clamp01((t - Mathf.Floor(t)) * 2f)); // turn, then hold
+            var turn = Quaternion.Slerp(Quaternion.Euler(from), Quaternion.Euler(to), blend);
+            var panel = hud.transform;
+            var position = panel.position + Vector3.up * (TekkyuHud.HalfHeightMetres + DemoAbovePanel);
+            var away = position - head.transform.position; // its -z face looks at the player
+            demoGuide.transform.SetPositionAndRotation(position, Quaternion.LookRotation(away, Vector3.up) * turn);
+        }
+
+        /// <summary>
+        /// The untouched corner easiest for the right index finger: on the right of the box and on the near side,
+        /// as the eyes see it now.
+        /// </summary>
+        int PickCorner()
+        {
+            var best = float.MinValue;
+            var pick = -1;
+            for (var i = 0; i < 8; i++)
+            {
+                if (calibrator.IsTouched(i)) continue;
+                var seen = head.transform.InverseTransformPoint(cube.TransformPoint(BoxGuide.Corner(tracker.Model.size, i)));
+                var score = seen.x - seen.z; // right of the eyes, and close to them
+                if (score > best) { best = score; pick = i; }
+            }
+            return pick;
+        }
+
+        /// <summary>While calibrating: the wire box over the real one, its next corner to touch marked.</summary>
+        void ShowCalibrationBox()
+        {
+            fitGuide.SetSize(tracker.Model.size);
+            // The target stays on the same corner of the box until it is touched: picked again every frame,
+            // it jumped to another corner whenever the box turned
+            if (calibTarget < 0 || calibrator.IsTouched(calibTarget)) calibTarget = PickCorner();
+            var target = calibrator.HeldCorner >= 0 ? calibrator.HeldCorner : calibTarget;
+            fitGuide.MarkCorners(calibrator.IsTouched, target, calibrator.HeldCorner >= 0 ? calibrator.HoldProgress : 0f);
+        }
+
+        /// <summary>Box mode: the maze sits in the real box; the clock starts when the ball leaves the start.</summary>
+        void FollowBox()
+        {
+            if (tracker.Model == null)
+            {
+                fitGuide.gameObject.SetActive(false);
+                var (faces, markers) = tracker.LearningProgress;
+                hud.SetStatus($"LEARN {faces}/{BoxModelBuilder.FaceCount}: {tracker.LearningHint}");
+                return;
+            }
+            // While calibrating, the maze would hide the corners: a wire box of the same size stands in for it
+            var showMaze = tracker.HasPose && !calibrator.IsActive;
+            visualRoot.gameObject.SetActive(showMaze);
+            if (shownBall != null) shownBall.gameObject.SetActive(showMaze);
+            fitGuide.gameObject.SetActive(tracker.HasPose && calibrator.IsActive);
+            if (!tracker.HasPose) { hud.SetStatus("Show the box's markers to the camera"); return; }
+            var pose = tracker.BoxInWorld;
+            cube.SetPositionAndRotation(pose.position, pose.rotation);
+            if (calibrator.IsActive) ShowCalibrationBox();
+            if (calibrator.IsActive) hud.SetStatus($"CALIB: touch the orange corner, hold ({calibrator.Count}/{MountCalibrator.Touches})");
+            else if (calibrator.Failed) hud.SetStatus(calibrator.Status);
+            else if (!tracker.IsTracking) hud.SetStatus("Paused: show the box's markers to the camera");
+            else if (state == State.Ready) hud.SetStatus("Tilt the box to roll the ball");
+            if (state == State.Ready && tracker.IsTracking && maze != null && ball.IsReady
+                && MazeCube.CellAt(maze, ball.LocalPosition) != maze.Start)
+            {
+                state = State.Playing;
+                hud.SetStatus("Roll the ball to the green goal");
+            }
         }
 
         // Checked at every physics step: a ball falling through the goal cell is there for only a few steps
@@ -126,29 +269,49 @@ namespace TekkyuAR
             if (nextMaze != null) { StopCoroutine(nextMaze); nextMaze = null; }
             DestroyChildren(visualRoot);
             DestroyChildren(physicsRoot);
+            maze = null;
+            if (shownBall != null) { Destroy(shownBall.gameObject); shownBall = null; }
+            if (boxMode) hud.FollowHead(HudDistance, HudDrop); // also while the box is not learned yet
+            if (boxMode && tracker.Model == null) return; // the maze appears once the box is learned
 
-            maze = Maze.Generate(mazeSize, System.Environment.TickCount);
-            visualRoot.localScale = Vector3.one * CellSize;
+            var dimensions = Vector3Int.one * mazeSize;
+            var extent = Vector3.one * cubeEdge;
+            if (boxMode)
+            {
+                extent = tracker.Model.size;
+                dimensions = BoxDimensions(extent, boxCellTarget);
+            }
+            cellSize = new Vector3(extent.x / dimensions.x, extent.y / dimensions.y, extent.z / dimensions.z);
+            maze = Maze.Generate(dimensions, System.Environment.TickCount);
+            visualRoot.localScale = cellSize;
             goalMarker = MazeCube.BuildVisual(maze, visualRoot, materials);
             MazeCube.BuildPhysics(maze, physicsRoot, surface, PhysicsLayer);
 
-            var visualBall = CreateVisualBall();
+            // Cells may differ a little per axis; keep the ball round, as wide as the thinnest cell allows
+            var visualBall = CreateVisualBall(Mathf.Min(cellSize.x, cellSize.y, cellSize.z) * MazeCube.BallRadius * 2f);
             var body = CreatePhysicsBall();
-            ball.Init(cube, physicsRoot, visualBall, body, CellSize);
-            body.GetComponent<ImpactSound>().Init(visualBall.GetComponent<AudioSource>(), CellSize);
+            ball.Init(cube, physicsRoot, visualBall, body, cellSize);
+            var meanCell = (cellSize.x + cellSize.y + cellSize.z) / 3f;
+            body.GetComponent<ImpactSound>().Init(visualBall.GetComponent<AudioSource>(), meanCell);
             ResetBall();
             hud.SetBest(LoadBest());
-            hud.SetButtonLabel(2, SizeLabel());
-            Debug.Log($"[TekkyuAR] New maze {mazeSize}^3, path {maze.PathLength} cells, goal {maze.Goal}");
+            PlaceHud(extent);
+            Debug.Log($"[TekkyuAR] New maze {DimensionsLabel()} in {extent * 100f:F1} cm, path {maze.PathLength} cells, goal {maze.Goal}");
         }
 
-        Transform CreateVisualBall()
+        /// <summary>
+        /// The ball hangs from the cube itself, not from the maze: the maze is stretched per axis when its
+        /// cells are not cubes, and a rolling sphere under a stretched parent would turn into a skewed ellipsoid.
+        /// </summary>
+        Transform CreateVisualBall(float diameter)
         {
+            if (shownBall != null) Destroy(shownBall.gameObject);
             var go = GameObject.CreatePrimitive(PrimitiveType.Sphere);
             go.name = "Ball";
             DestroyImmediate(go.GetComponent<Collider>()); // only the cube's own collider is grabbed
-            go.transform.SetParent(visualRoot, false);
-            go.transform.localScale = Vector3.one * (MazeCube.BallRadius * 2f);
+            go.transform.SetParent(cube, false);
+            go.transform.localScale = Vector3.one * diameter;
+            shownBall = go.transform;
             go.GetComponent<MeshRenderer>().sharedMaterial = materials.ball;
             var audio = go.AddComponent<AudioSource>();
             audio.playOnAwake = false;
@@ -207,28 +370,104 @@ namespace TekkyuAR
             BuildMaze();
         }
 
-        void NewMaze() => BuildMaze();
+        void NewMaze()
+        {
+            BuildMaze();
+            Debug.Log("[TekkyuAR] Button: New");
+        }
 
         void ResetBall()
         {
             if (nextMaze != null) { StopCoroutine(nextMaze); nextMaze = null; }
+            if (maze == null) return;
             ball.Teleport(MazeCube.CellCenter(maze, maze.Start));
             elapsed = 0f;
             state = State.Ready;
             hud.SetTime(0f);
-            hud.SetStatus("Grab the cube and turn it");
+            hud.SetStatus(boxMode ? "Tilt the box to roll the ball" : "Grab the cube and turn it");
         }
 
         void CycleSize()
         {
             mazeSize = mazeSize >= 5 ? Maze.MinSize + 1 : mazeSize + 1;
             BuildMaze();
+            hud.SetButtonLabel(2, DimensionsLabel());
+        }
+
+        // Virtual cube: size / move it here. Real box: learn it again / calibrate the camera.
+        void ThirdButton()
+        {
+            if (!boxMode) { CycleSize(); return; }
+            calibrator.Cancel();
+            tracker.ForgetModel();
+            BuildMaze();
+            Debug.Log("[TekkyuAR] Button: Learn");
+        }
+
+        void FourthButton()
+        {
+            if (!boxMode) { PlaceInFront(); return; }
+            // The same button starts and stops calibration
+            if (calibrator.IsActive)
+            {
+                calibrator.Cancel();
+                hud.SetStatus("Calibration stopped");
+                Debug.Log("[TekkyuAR] Button: Calib stop");
+                return;
+            }
+            if (tracker.Model == null) { hud.SetStatus("Learn the box first"); return; }
+            calibTarget = -1;
+            calibrator.Begin(tracker);
+            Debug.Log("[TekkyuAR] Button: Calib start");
+        }
+
+        void ToggleMode()
+        {
+            if (tracker == null) return;
+            boxMode = !boxMode;
+            calibrator.Cancel();
+            ApplyMode();
+            if (!boxMode) PlaceInFront();
+        }
+
+        void PlaceHud(Vector3 extent)
+        {
+            // A held box moves and drops out of sight: its panel stays in front of the eyes instead
+            if (boxMode) hud.FollowHead(HudDistance, HudDrop);
+            else hud.Follow(cube, Mathf.Max(extent.x, extent.y, extent.z) * 0.5f + HudGap + TekkyuHud.HalfHeightMetres);
+        }
+
+        void ApplyMode()
+        {
+            grab.enabled = !boxMode;
+            visualRoot.gameObject.SetActive(!boxMode || tracker.HasPose);
+            if (shownBall != null) shownBall.gameObject.SetActive(!boxMode || tracker.HasPose);
+            // A camera-tracked box jitters; its measured acceleration would shake the ball
+            ball.InertiaScale = boxMode ? 0f : virtualInertia;
+            BuildMaze();
+            hud.SetButtonLabel(2, boxMode ? "Learn" : DimensionsLabel());
+            hud.SetButtonLabel(3, boxMode ? "Calib" : "Here");
+            hud.SetButtonLabel(4, tracker == null ? "" : boxMode ? "Cube" : "Box");
+        }
+
+        /// <summary>Whole cells on each side of a box, each close to the wanted size.</summary>
+        public static Vector3Int BoxDimensions(Vector3 size, float cellTarget)
+        {
+            var d = Vector3Int.one;
+            for (var k = 0; k < 3; k++)
+                d[k] = Mathf.Clamp(Mathf.RoundToInt(size[k] / cellTarget), 1, Maze.MaxCellsPerAxis);
+            if (d.x * d.y * d.z < 2)
+            {
+                var longest = size.x >= size.y && size.x >= size.z ? 0 : size.y >= size.z ? 1 : 2;
+                d[longest] = 2;
+            }
+            return d;
         }
 
         /// <summary>Puts the cube in front of the eyes, a little below them, square to the view.</summary>
         void PlaceInFront()
         {
-            if (grab.isSelected) return;
+            if (boxMode || grab.isSelected) return;
             var forward = head.transform.forward;
             forward.y = 0f;
             forward = forward.sqrMagnitude > 1e-4f ? forward.normalized : Vector3.forward;
@@ -246,13 +485,27 @@ namespace TekkyuAR
             goalMarker.localScale = Vector3.one * (0.6f * pulse);
         }
 
-        bool Escaped(Vector3 local) =>
-            Mathf.Abs(local.x) > mazeSize * 0.5f + 0.5f
-            || Mathf.Abs(local.y) > mazeSize * 0.5f + 0.5f
-            || Mathf.Abs(local.z) > mazeSize * 0.5f + 0.5f;
+        bool Escaped(Vector3 local)
+        {
+            var limit = MazeCube.HalfExtents(maze) + Vector3.one * 0.5f;
+            return Mathf.Abs(local.x) > limit.x || Mathf.Abs(local.y) > limit.y || Mathf.Abs(local.z) > limit.z;
+        }
 
-        string SizeLabel() => $"{mazeSize}x{mazeSize}x{mazeSize}";
-        string BestKey() => BestKeyPrefix + mazeSize;
+        string DimensionsLabel()
+        {
+            var d = maze != null ? maze.Dimensions : Vector3Int.one * mazeSize;
+            return $"{d.x}x{d.y}x{d.z}";
+        }
+
+        // Cubes keep their old keys ("3"); boxes are kept by their cells, sorted so the box's turn does not matter
+        string BestKey()
+        {
+            var d = maze.Dimensions;
+            if (d.x == d.y && d.y == d.z) return BestKeyPrefix + d.x;
+            var sorted = new[] { d.x, d.y, d.z };
+            System.Array.Sort(sorted);
+            return $"{BestKeyPrefix}{sorted[0]}x{sorted[1]}x{sorted[2]}";
+        }
         float? LoadBest() => PlayerPrefs.HasKey(BestKey()) ? PlayerPrefs.GetFloat(BestKey()) : (float?)null;
 
         static void DestroyChildren(Transform root)

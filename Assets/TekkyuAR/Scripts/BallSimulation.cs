@@ -23,7 +23,7 @@ namespace TekkyuAR
         Transform physicsRoot;
         Transform visualBall;
         Rigidbody body;
-        float cellSize;
+        Vector3 cellSize; // metres per cell on each axis (a box may have slightly unequal cells)
 
         Vector3 lastCubePosition;
         Vector3 cubeVelocity;
@@ -37,7 +37,22 @@ namespace TekkyuAR
 
         public Rigidbody Body => body;
 
-        public void Init(Transform cube, Transform physicsRoot, Transform visualBall, Rigidbody body, float cellSize)
+        /// <summary>0 while a camera tracks a real box: its measured motion is too noisy to shake the ball.</summary>
+        /// <summary>A paused ball stays where it is, whatever the cube does (while learning or calibrating).</summary>
+        public bool Paused
+        {
+            get => body != null && body.isKinematic;
+            set
+            {
+                if (body == null || body.isKinematic == value) return;
+                if (value) { body.linearVelocity = Vector3.zero; body.angularVelocity = Vector3.zero; }
+                body.isKinematic = value;
+            }
+        }
+
+        public float InertiaScale { get => inertiaScale; set => inertiaScale = Mathf.Clamp01(value); }
+
+        public void Init(Transform cube, Transform physicsRoot, Transform visualBall, Rigidbody body, Vector3 cellSize)
         {
             this.cube = cube;
             this.physicsRoot = physicsRoot;
@@ -58,10 +73,13 @@ namespace TekkyuAR
         public void Teleport(Vector3 localCells)
         {
             var world = physicsRoot.TransformPoint(localCells);
+            var wasPaused = body.isKinematic;
+            body.isKinematic = false; // velocities can be cleared only on a moving body
             body.position = world;
             body.transform.position = world;
             body.linearVelocity = Vector3.zero;
             body.angularVelocity = Vector3.zero;
+            body.isKinematic = wasPaused;
         }
 
         void Update()
@@ -81,11 +99,12 @@ namespace TekkyuAR
 
         void FixedUpdate()
         {
-            if (!IsReady) return;
+            if (!IsReady || Paused) return;
             var toCube = Quaternion.Inverse(cube.rotation);
             var inertia = Vector3.ClampMagnitude(-cubeAcceleration * inertiaScale, MaxInertiaG * Physics.gravity.magnitude);
             // Metres per second squared in the world, cells per second squared in the physics copy
-            var acceleration = toCube * (Physics.gravity + inertia) / cellSize;
+            var local = toCube * (Physics.gravity + inertia);
+            var acceleration = new Vector3(local.x / cellSize.x, local.y / cellSize.y, local.z / cellSize.z);
             body.AddForce(acceleration, ForceMode.Acceleration);
         }
 
@@ -93,7 +112,8 @@ namespace TekkyuAR
         {
             if (!IsReady) return;
             // The interpolated transform, not the body, so the ball moves smoothly between physics steps
-            visualBall.localPosition = physicsRoot.InverseTransformPoint(body.transform.position);
+            // Cells to metres per axis: the ball is a child of the cube, which is not stretched
+            visualBall.localPosition = Vector3.Scale(physicsRoot.InverseTransformPoint(body.transform.position), cellSize);
             visualBall.localRotation = Quaternion.Inverse(physicsRoot.rotation) * body.transform.rotation;
         }
     }

@@ -1,0 +1,21 @@
+{
+    "name": "TekkyuAR.Vision.Editor",
+    "rootNamespace": "TekkyuAR.Vision.Editor",
+    "references": [
+        "TekkyuAR.Vision",
+        "EnoxSoftware.OpenCVForUnity"
+    ],
+    "includePlatforms": [
+        "Editor"
+    ],
+    "excludePlatforms": [],
+    "allowUnsafeCode": false,
+    "overrideReferences": false,
+    "precompiledReferences": [],
+    "autoReferenced": true,
+    "defineConstraints": [
+        "TEKKYU_OPENCV"
+    ],
+    "versionDefines": [],
+    "noEngineReferences": false
+}

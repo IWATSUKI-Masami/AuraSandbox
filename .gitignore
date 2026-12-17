@@ -139,3 +139,15 @@ crashlytics-build.properties
 
 # Local captures
 /Screenshots/
+
+# OpenCV for Unity (paid Asset Store package, never published): import it from the Asset Store
+/[Aa]ssets/OpenCVForUnity/
+/[Aa]ssets/OpenCVForUnity.meta
+/[Aa]ssets/StreamingAssets/OpenCVForUnity/
+/[Aa]ssets/StreamingAssets/OpenCVForUnity.meta
+/[Aa]ssets/_Probe/
+/[Aa]ssets/_Probe.meta
+
+# Turns on TekkyuAR.Vision where OpenCV for Unity is imported (written by TekkyuAR/Editor/OpenCvSwitch.cs)
+/Assets/csc.rsp
+/Assets/csc.rsp.meta

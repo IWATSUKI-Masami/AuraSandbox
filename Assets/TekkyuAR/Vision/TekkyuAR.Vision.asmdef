@@ -1,0 +1,19 @@
+{
+    "name": "TekkyuAR.Vision",
+    "rootNamespace": "TekkyuAR.Vision",
+    "references": [
+        "TekkyuAR.Runtime",
+        "EnoxSoftware.OpenCVForUnity"
+    ],
+    "includePlatforms": [],
+    "excludePlatforms": [],
+    "allowUnsafeCode": false,
+    "overrideReferences": false,
+    "precompiledReferences": [],
+    "autoReferenced": true,
+    "defineConstraints": [
+        "TEKKYU_OPENCV"
+    ],
+    "versionDefines": [],
+    "noEngineReferences": false
+}

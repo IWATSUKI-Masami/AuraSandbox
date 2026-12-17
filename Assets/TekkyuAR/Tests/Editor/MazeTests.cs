@@ -90,6 +90,49 @@ namespace TekkyuAR.Tests
             Assert.AreEqual(new Vector3Int(3, 1, 2), MazeCube.CellAt(maze, new Vector3(1.4f, -0.6f, 0.6f)));
         }
 
+        [TestCase(4, 2, 3)]
+        [TestCase(6, 1, 3)]
+        [TestCase(1, 1, 2)]
+        public void Generate_Box_ReachesEveryCellWithOnePath(int x, int y, int z)
+        {
+            var maze = Maze.Generate(new Vector3Int(x, y, z), 11);
+
+            Assert.AreEqual(x * y * z, maze.ReachableCellCount());
+            Assert.AreEqual(x * y * z - 1, maze.PassageCount);
+            foreach (var (cell, _) in maze.Walls()) Assert.IsTrue(maze.Contains(cell));
+        }
+
+        [Test]
+        public void Generate_Box_RejectsBadDimensions()
+        {
+            Assert.Throws<ArgumentOutOfRangeException>(() => Maze.Generate(new Vector3Int(1, 1, 1), 0));
+            Assert.Throws<ArgumentOutOfRangeException>(() => Maze.Generate(new Vector3Int(0, 3, 3), 0));
+            Assert.Throws<ArgumentOutOfRangeException>(() => Maze.Generate(new Vector3Int(Maze.MaxCellsPerAxis + 1, 2, 2), 0));
+        }
+
+        [Test]
+        public void CellCenter_CentresABoxOnTheOrigin()
+        {
+            var maze = Maze.Generate(new Vector3Int(4, 2, 3), 0);
+
+            Assert.AreEqual(new Vector3(-1.5f, -0.5f, -1f), MazeCube.CellCenter(maze, Vector3Int.zero));
+            Assert.AreEqual(new Vector3Int(3, 1, 2), MazeCube.CellAt(maze, new Vector3(1.5f, 0.5f, 1f)));
+        }
+
+        [TestCase(0.20f, 0.12f, 0.08f, 5, 3, 2)]
+        [TestCase(0.30f, 0.30f, 0.30f, 8, 8, 8)]
+        [TestCase(0.05f, 0.04f, 0.03f, 2, 1, 1)]
+        public void BoxDimensions_GivesWholeCellsNearTheTarget(float x, float y, float z, int dx, int dy, int dz)
+        {
+            Assert.AreEqual(new Vector3Int(dx, dy, dz), TekkyuGame.BoxDimensions(new Vector3(x, y, z), 0.04f));
+        }
+
+        [Test]
+        public void BoxDimensions_BusinessCardBox_IsATwoLayerMaze()
+        {
+            Assert.AreEqual(new Vector3Int(5, 3, 2), TekkyuGame.BoxDimensions(new Vector3(0.095f, 0.06f, 0.028f), 0.018f));
+        }
+
         [TestCase(0f, "00:00.00")]
         [TestCase(9.5f, "00:09.50")]
         [TestCase(103.87f, "01:43.87")]
