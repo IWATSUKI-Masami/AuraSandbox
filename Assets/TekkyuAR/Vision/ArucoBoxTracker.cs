@@ -66,6 +66,10 @@ namespace TekkyuAR.Vision
         float lastMarkerTime = -1f;
 
         public BoxModel Model { get; private set; }
+        // A box made by the fixed layout needs no learning: its markers switch to it as soon as one is seen
+        static readonly BoxModel PresetModel = BoxLayout.Tissue.ToModel();
+        static readonly HashSet<int> PresetIds = new HashSet<int>(BoxLayout.Tissue.Ids);
+        BoxModel learnedModel; // the model learned for any other box, kept while the preset box is in use
         public bool IsTracking => hasPose && Time.time - lastSeen < lostAfter;
         public bool HasPose => hasPose;
         public string LearningHint { get; private set; } = "Bring the box to eye level, 30-40 cm";
@@ -103,6 +107,7 @@ namespace TekkyuAR.Vision
         public void ForgetModel()
         {
             Model = null;
+            learnedModel = null;
             hasPose = false;
             hasGuess = false;
             PlayerPrefs.DeleteKey(ModelKey);
@@ -188,6 +193,7 @@ namespace TekkyuAR.Vision
             }
 
             if (found.Count > 0) lastMarkerTime = Time.time;
+            ChooseModel(found);
             if (builder != null) Learn(found); // with no marker too: the hint says to bring the box into view
             else if (found.Count > 0 && headHistory.TrySample(captureTime, out var headPose))
             {
@@ -210,6 +216,7 @@ namespace TekkyuAR.Vision
             LearningHint = builder.Hint(faces);
             if (!built) return;
             Model = model;
+            learnedModel = model;
             var report = builder.LastFitReport;
             builder = null;
             hasGuess = false;
@@ -219,14 +226,36 @@ namespace TekkyuAR.Vision
             ModelLearned?.Invoke(model);
         }
 
+        /// <summary>The preset box when its markers are seen (learning stops); back to the learned box when only its markers are.</summary>
+        void ChooseModel(Dictionary<int, Vector2[]> found)
+        {
+            var presetSeen = found.Keys.Any(PresetIds.Contains);
+            if (presetSeen && Model != PresetModel)
+            {
+                builder = null;
+                Switch(PresetModel, $"{BoxLayout.Tissue.name}: fixed layout, no learning");
+            }
+            else if (!presetSeen && Model == PresetModel && learnedModel != null && found.Keys.Any(id => learnedModel.TryGetMarker(id, out _)))
+                Switch(learnedModel, "back to the learned box");
+        }
+
+        void Switch(BoxModel model, string why)
+        {
+            Model = model;
+            hasPose = false;
+            hasGuess = false;
+            Debug.Log($"[TekkyuAR] Box {model.size * 100f:F1} cm: {why}");
+            ModelLearned?.Invoke(model);
+        }
+
         void Track(Dictionary<int, Vector2[]> found, Pose headPose, float captureTime)
         {
             var objectPoints = new List<Vector3>();
             var imagePoints = new List<Vector2>();
             foreach (var (id, pts) in found)
             {
-                if (!Model.TryGetMarker(id, out var markerInBox)) continue;
-                objectPoints.AddRange(Model.CornersInBox(markerInBox));
+                if (!Model.TryGetMarker(id, out var markerInBox, out var length)) continue;
+                objectPoints.AddRange(Model.CornersInBox(markerInBox, length));
                 imagePoints.AddRange(pts);
             }
             if (objectPoints.Count < 4) return;
@@ -261,8 +290,9 @@ namespace TekkyuAR.Vision
             if (method == Objdetect_IppeSquareBox)
             {
                 // Which marker these corners belong to: the one whose box corners match
-                markerInBox = MarkerOf(objectUnity[0]);
-                objectForSolve = BoxModel.MarkerCorners(Model.markerLength);
+                var owner = MarkerOf(objectUnity[0]);
+                markerInBox = owner.pose;
+                objectForSolve = BoxModel.MarkerCorners(owner.length);
             }
             var flag = method < 0 ? Geometry.SOLVEPNP_IPPE_SQUARE : method;
 
@@ -322,14 +352,15 @@ namespace TekkyuAR.Vision
             return result;
         }
 
-        Pose MarkerOf(Vector3 firstCornerInBox)
+        (Pose pose, float length) MarkerOf(Vector3 firstCornerInBox)
         {
             foreach (var m in Model.markers)
             {
                 var pose = new Pose(m.position, m.rotation);
-                if ((Model.CornersInBox(pose)[0] - firstCornerInBox).sqrMagnitude < 1e-10f) return pose;
+                var length = Model.LengthOf(m);
+                if ((Model.CornersInBox(pose, length)[0] - firstCornerInBox).sqrMagnitude < 1e-10f) return (pose, length);
             }
-            return Pose.identity;
+            return (Pose.identity, Model.markerLength);
         }
 
         double ReprojectionError(MatOfPoint3f obj, MatOfPoint2f img, Mat rvec, Mat tvec)
@@ -356,7 +387,7 @@ namespace TekkyuAR.Vision
             if (PlayerPrefs.HasKey(ModelKey))
             {
                 var model = BoxModel.FromJson(PlayerPrefs.GetString(ModelKey));
-                if (model != null && model.markers.Count > 0 && Mathf.Approximately(model.markerLength, markerLength)) Model = model;
+                if (model != null && model.markers.Count > 0 && Mathf.Approximately(model.markerLength, markerLength)) Model = learnedModel = model;
             }
             if (PlayerPrefs.HasKey(MountKey))
             {

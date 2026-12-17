@@ -119,7 +119,7 @@ NavMeshSettings:
     debug:
       m_Flags: 0
   m_NavMeshData: {fileID: 0}
---- !u!1 &157726033
+--- !u!1 &26958662
 GameObject:
   m_ObjectHideFlags: 0
   m_CorrespondingSourceObject: {fileID: 0}
@@ -127,9 +127,91 @@ GameObject:
   m_PrefabAsset: {fileID: 0}
   serializedVersion: 6
   m_Component:
-  - component: {fileID: 157726036}
-  - component: {fileID: 157726035}
-  - component: {fileID: 157726034}
+  - component: {fileID: 26958665}
+  - component: {fileID: 26958664}
+  - component: {fileID: 26958663}
+  m_Layer: 0
+  m_Name: TekkyuAR
+  m_TagString: Untagged
+  m_Icon: {fileID: 0}
+  m_NavMeshLayer: 0
+  m_StaticEditorFlags: 0
+  m_IsActive: 1
+--- !u!114 &26958663
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 26958662}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: 27a5222caf7b3004ea080a0afbd9e542, type: 3}
+  m_Name: 
+  m_EditorClassIdentifier: TekkyuAR.Vision::TekkyuAR.Vision.ArucoBoxTracker
+  markerLength: 0.02
+  requestedWidth: 1280
+  requestedHeight: 720
+  focalOverWidth: 0.75
+  frameLatency: 0.05
+  smoothing: 25
+  lostAfter: 0.3
+  maxReprojectionError: 4
+  saveSnapshots: 0
+--- !u!114 &26958664
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 26958662}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: 7698316f15c4a1b499e470839b43025b, type: 3}
+  m_Name: 
+  m_EditorClassIdentifier: TekkyuAR.Runtime::TekkyuAR.TekkyuGame
+  materials:
+    innerWall: {fileID: 2100000, guid: aab143411951ad24a900d1e2053957e4, type: 2}
+    outerWall: {fileID: 2100000, guid: 116c9c2f16d866440a135ac38bfbbbe9, type: 2}
+    edge: {fileID: 2100000, guid: bd0489d704e55d34ea626d9311f10eda, type: 2}
+    ball: {fileID: 2100000, guid: ee01e229a01eba140a72b6f506d10a64, type: 2}
+    start: {fileID: 2100000, guid: 01ec156cf60a250409e100cf1f3e480b, type: 2}
+    goal: {fileID: 2100000, guid: 0352fa8bd0ecacf458bdb9ccab5e4c22, type: 2}
+  font: {fileID: 10102, guid: 0000000000000000e000000000000000, type: 0}
+  mazeSize: 3
+  cubeEdge: 0.2
+  placeDistance: 0.5
+  placeDrop: 0.08
+  nextMazeDelay: 3
+  boxTrackerSource: {fileID: 26958663}
+  boxCellTarget: 0.018
+  virtualInertia: 0.3
+--- !u!4 &26958665
+Transform:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 26958662}
+  serializedVersion: 2
+  m_LocalRotation: {x: 0, y: 0, z: 0, w: 1}
+  m_LocalPosition: {x: 0, y: 0, z: 0}
+  m_LocalScale: {x: 1, y: 1, z: 1}
+  m_ConstrainProportionsScale: 0
+  m_Children: []
+  m_Father: {fileID: 0}
+  m_LocalEulerAnglesHint: {x: 0, y: 0, z: 0}
+--- !u!1 &319313163
+GameObject:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  serializedVersion: 6
+  m_Component:
+  - component: {fileID: 319313166}
+  - component: {fileID: 319313165}
+  - component: {fileID: 319313164}
   m_Layer: 0
   m_Name: EventSystem
   m_TagString: Untagged
@@ -137,13 +219,13 @@ GameObject:
   m_NavMeshLayer: 0
   m_StaticEditorFlags: 0
   m_IsActive: 1
---- !u!114 &157726034
+--- !u!114 &319313164
 MonoBehaviour:
   m_ObjectHideFlags: 0
   m_CorrespondingSourceObject: {fileID: 0}
   m_PrefabInstance: {fileID: 0}
   m_PrefabAsset: {fileID: 0}
-  m_GameObject: {fileID: 157726033}
+  m_GameObject: {fileID: 319313163}
   m_Enabled: 1
   m_EditorHideFlags: 0
   m_Script: {fileID: 11500000, guid: ab68ce6587aab0146b8dabefbd806791, type: 3}
@@ -178,13 +260,13 @@ MonoBehaviour:
   m_VerticalAxis: Vertical
   m_SubmitButton: Submit
   m_CancelButton: Cancel
---- !u!114 &157726035
+--- !u!114 &319313165
 MonoBehaviour:
   m_ObjectHideFlags: 0
   m_CorrespondingSourceObject: {fileID: 0}
   m_PrefabInstance: {fileID: 0}
   m_PrefabAsset: {fileID: 0}
-  m_GameObject: {fileID: 157726033}
+  m_GameObject: {fileID: 319313163}
   m_Enabled: 1
   m_EditorHideFlags: 0
   m_Script: {fileID: 11500000, guid: 76c392e42b5098c458856cdf6ecaaaa1, type: 3}
@@ -193,13 +275,13 @@ MonoBehaviour:
   m_FirstSelected: {fileID: 0}
   m_sendNavigationEvents: 1
   m_DragThreshold: 10
---- !u!4 &157726036
+--- !u!4 &319313166
 Transform:
   m_ObjectHideFlags: 0
   m_CorrespondingSourceObject: {fileID: 0}
   m_PrefabInstance: {fileID: 0}
   m_PrefabAsset: {fileID: 0}
-  m_GameObject: {fileID: 157726033}
+  m_GameObject: {fileID: 319313163}
   serializedVersion: 2
   m_LocalRotation: {x: 0, y: 0, z: 0, w: 1}
   m_LocalPosition: {x: 0, y: 0, z: 0}
@@ -575,88 +657,6 @@ MonoBehaviour:
   m_LightEstimation: 0
   m_FacingDirection: 1
   m_RenderMode: 0
---- !u!1 &1767286477
-GameObject:
-  m_ObjectHideFlags: 0
-  m_CorrespondingSourceObject: {fileID: 0}
-  m_PrefabInstance: {fileID: 0}
-  m_PrefabAsset: {fileID: 0}
-  serializedVersion: 6
-  m_Component:
-  - component: {fileID: 1767286480}
-  - component: {fileID: 1767286479}
-  - component: {fileID: 1767286478}
-  m_Layer: 0
-  m_Name: TekkyuAR
-  m_TagString: Untagged
-  m_Icon: {fileID: 0}
-  m_NavMeshLayer: 0
-  m_StaticEditorFlags: 0
-  m_IsActive: 1
---- !u!114 &1767286478
-MonoBehaviour:
-  m_ObjectHideFlags: 0
-  m_CorrespondingSourceObject: {fileID: 0}
-  m_PrefabInstance: {fileID: 0}
-  m_PrefabAsset: {fileID: 0}
-  m_GameObject: {fileID: 1767286477}
-  m_Enabled: 1
-  m_EditorHideFlags: 0
-  m_Script: {fileID: 11500000, guid: 27a5222caf7b3004ea080a0afbd9e542, type: 3}
-  m_Name: 
-  m_EditorClassIdentifier: TekkyuAR.Vision::TekkyuAR.Vision.ArucoBoxTracker
-  markerLength: 0.02
-  requestedWidth: 1280
-  requestedHeight: 720
-  focalOverWidth: 0.75
-  frameLatency: 0.05
-  smoothing: 25
-  lostAfter: 0.3
-  maxReprojectionError: 4
-  saveSnapshots: 0
---- !u!114 &1767286479
-MonoBehaviour:
-  m_ObjectHideFlags: 0
-  m_CorrespondingSourceObject: {fileID: 0}
-  m_PrefabInstance: {fileID: 0}
-  m_PrefabAsset: {fileID: 0}
-  m_GameObject: {fileID: 1767286477}
-  m_Enabled: 1
-  m_EditorHideFlags: 0
-  m_Script: {fileID: 11500000, guid: 7698316f15c4a1b499e470839b43025b, type: 3}
-  m_Name: 
-  m_EditorClassIdentifier: TekkyuAR.Runtime::TekkyuAR.TekkyuGame
-  materials:
-    innerWall: {fileID: 2100000, guid: aab143411951ad24a900d1e2053957e4, type: 2}
-    outerWall: {fileID: 2100000, guid: 116c9c2f16d866440a135ac38bfbbbe9, type: 2}
-    edge: {fileID: 2100000, guid: bd0489d704e55d34ea626d9311f10eda, type: 2}
-    ball: {fileID: 2100000, guid: ee01e229a01eba140a72b6f506d10a64, type: 2}
-    start: {fileID: 2100000, guid: 01ec156cf60a250409e100cf1f3e480b, type: 2}
-    goal: {fileID: 2100000, guid: 0352fa8bd0ecacf458bdb9ccab5e4c22, type: 2}
-  font: {fileID: 10102, guid: 0000000000000000e000000000000000, type: 0}
-  mazeSize: 3
-  cubeEdge: 0.2
-  placeDistance: 0.5
-  placeDrop: 0.08
-  nextMazeDelay: 3
-  boxTrackerSource: {fileID: 1767286478}
-  boxCellTarget: 0.018
-  virtualInertia: 0.3
---- !u!4 &1767286480
-Transform:
-  m_ObjectHideFlags: 0
-  m_CorrespondingSourceObject: {fileID: 0}
-  m_PrefabInstance: {fileID: 0}
-  m_PrefabAsset: {fileID: 0}
-  m_GameObject: {fileID: 1767286477}
-  serializedVersion: 2
-  m_LocalRotation: {x: 0, y: 0, z: 0, w: 1}
-  m_LocalPosition: {x: 0, y: 0, z: 0}
-  m_LocalScale: {x: 1, y: 1, z: 1}
-  m_ConstrainProportionsScale: 0
-  m_Children: []
-  m_Father: {fileID: 0}
-  m_LocalEulerAnglesHint: {x: 0, y: 0, z: 0}
 --- !u!1 &1788632741
 GameObject:
   m_ObjectHideFlags: 0
@@ -725,5 +725,5 @@ SceneRoots:
   - {fileID: 1694541230}
   - {fileID: 1031438256}
   - {fileID: 1788632743}
-  - {fileID: 157726036}
-  - {fileID: 1767286480}
+  - {fileID: 319313166}
+  - {fileID: 26958665}

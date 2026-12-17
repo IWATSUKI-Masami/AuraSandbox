@@ -3,6 +3,7 @@
     "rootNamespace": "TekkyuAR.Vision.Editor",
     "references": [
         "TekkyuAR.Vision",
+        "TekkyuAR.Runtime",
         "EnoxSoftware.OpenCVForUnity"
     ],
     "includePlatforms": [

@@ -19,23 +19,29 @@ namespace TekkyuAR.Box
             public int id;
             public Vector3 position;    // centre, in the box frame (metres)
             public Quaternion rotation; // marker frame in the box frame (x right, y up, z into the face)
+            public float length;        // side of this marker's black square; 0: the model's markerLength
         }
 
         public Vector3 size;          // metres, along the box axes
         public float markerLength;    // side of the black square, metres
         public List<Marker> markers = new List<Marker>();
 
-        public bool TryGetMarker(int id, out Pose pose)
+        public bool TryGetMarker(int id, out Pose pose) => TryGetMarker(id, out pose, out _);
+
+        public bool TryGetMarker(int id, out Pose pose, out float length)
         {
             foreach (var m in markers)
-                if (m.id == id) { pose = new Pose(m.position, m.rotation); return true; }
+                if (m.id == id) { pose = new Pose(m.position, m.rotation); length = LengthOf(m); return true; }
             pose = default;
+            length = markerLength;
             return false;
         }
 
+        public float LengthOf(Marker m) => m.length > 0f ? m.length : markerLength;
+
         /// <summary>The four corners of a marker in the box frame, in ArUco's order (top-left, top-right, bottom-right, bottom-left).</summary>
-        public Vector3[] CornersInBox(Pose markerInBox) =>
-            MarkerCorners(markerLength).Select(c => PoseMath.Apply(markerInBox, c)).ToArray();
+        public Vector3[] CornersInBox(Pose markerInBox, float length) =>
+            MarkerCorners(length).Select(c => PoseMath.Apply(markerInBox, c)).ToArray();
 
         /// <summary>The corners of a marker of the given side in its own frame, in ArUco's order.</summary>
         public static Vector3[] MarkerCorners(float length)

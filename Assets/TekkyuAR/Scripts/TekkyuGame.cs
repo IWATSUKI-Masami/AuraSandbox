@@ -54,6 +54,7 @@ namespace TekkyuAR
         float elapsed;
         Coroutine nextMaze;
         IBoxTracker tracker;
+        const float MinLayers = 2f;
         Transform shownBall;
         MountCalibrator calibrator;
         BoxGuide fitGuide;
@@ -279,7 +280,7 @@ namespace TekkyuAR
             if (boxMode)
             {
                 extent = tracker.Model.size;
-                dimensions = BoxDimensions(extent, boxCellTarget);
+                dimensions = BoxDimensions(extent, CellTarget(extent, boxCellTarget));
             }
             cellSize = new Vector3(extent.x / dimensions.x, extent.y / dimensions.y, extent.z / dimensions.z);
             maze = Maze.Generate(dimensions, System.Environment.TickCount);
@@ -451,6 +452,10 @@ namespace TekkyuAR
         }
 
         /// <summary>Whole cells on each side of a box, each close to the wanted size.</summary>
+        /// <summary>A big box gets bigger cells: no more than two layers through its thinnest side.</summary>
+        public static float CellTarget(Vector3 size, float smallest) =>
+            Mathf.Max(smallest, Mathf.Min(size.x, size.y, size.z) / MinLayers);
+
         public static Vector3Int BoxDimensions(Vector3 size, float cellTarget)
         {
             var d = Vector3Int.one;
