@@ -114,11 +114,85 @@ namespace TekkyuAR.Vision.Editor
                 }
                 pages.Add(page.ToString());
             }
+            {
+                var page = new StringBuilder();
+                Header(page, layout, 4);
+                Text(page, 15f, 22f, 11f, "The finished box, seen from two corners: compare where each panel is and which way its markers turn.");
+                var views = new[]
+                {
+                    (turn: Quaternion.identity, eye: new Vector3(1f, 0.9f, -1.2f),
+                        caption: "As it stands, from the front-right corner: TOP, FRONT, RIGHT"),
+                    // Turned over its long edge (FRONT goes away), seen from the near-left corner
+                    (turn: Quaternion.AngleAxis(180f, Vector3.right), eye: new Vector3(-1f, 0.9f, -1.2f),
+                        caption: "Turned upside down over its long edge: BOTTOM, BACK, LEFT"),
+                };
+                for (var i = 0; i < views.Length; i++)
+                {
+                    var cx = LandscapeWidth * (i + 0.5f) / views.Length;
+                    DrawView(page, dictionary, layout, views[i].turn, views[i].eye, cx, 110f, ViewScale);
+                    Text(page, cx - 62f, 185f, 9f, views[i].caption);
+                }
+                pages.Add(page.ToString());
+            }
             return Write("Docs/TekkyuAR_TissueBox_226x116x52.pdf", LandscapeWidth, LandscapeHeight, pages.ToArray());
         }
 
+        const int TissuePages = 4;
+        const float ViewScale = 0.5f; // page millimetres per box millimetre in the drawings of the finished box
+
         static void Header(StringBuilder page, BoxLayout layout, int number) =>
-            Text(page, 15f, 11f, 9f, $"TekkyuAR - {layout.name} mm - ArUco 4x4_50 - page {number}/3 - print at 100%");
+            Text(page, 15f, 11f, 9f, $"TekkyuAR - {layout.name} mm - ArUco 4x4_50 - page {number}/{TissuePages} - print at 100%");
+
+        /// <summary>
+        /// The finished box drawn in parallel projection from a corner: its three faces toward the eye, each with
+        /// its panel's markers and name, mapped onto the face by a PDF transform (so the drawing is the panel itself).
+        /// </summary>
+        static void DrawView(StringBuilder page, Dictionary dictionary, BoxLayout layout, Quaternion turn, Vector3 eye, float centerX, float centerY, float scale)
+        {
+            var toEye = eye.normalized;
+            var right = Vector3.Cross(Vector3.up, -toEye).normalized;
+            var up = Vector3.Cross(-toEye, right);
+            // Box millimetres → page points, y up
+            var k = scale * 72f / 25.4f;
+            // The box is turned before it is looked at
+            Vector2 Screen(Vector3 v) => new Vector2(Vector3.Dot(turn * v, right), Vector3.Dot(turn * v, up)) * k;
+            foreach (var panel in layout.panels)
+            {
+                if (Vector3.Dot(turn * panel.normal, toEye) <= 0f) continue;
+                var face = panel.normal * Mathf.Abs(Vector3.Dot(panel.normal, layout.size)) * 500f
+                           + (panel.Right * panel.center.x + panel.up * panel.center.y) * 1000f;
+                var a = Screen(panel.Right);
+                var b = Screen(panel.up);
+                var origin = Screen(face) + new Vector2(centerX, pageHeight - centerY) * (72f / 25.4f);
+                page.Append($"q {F(a.x)} {F(a.y)} {F(b.x)} {F(b.y)} {F(origin.x)} {F(origin.y)} cm\n");
+                DrawFace(page, dictionary, panel);
+                page.Append("Q\n");
+            }
+        }
+
+        /// <summary>A panel in its own millimetres, centred, y up: outline, markers, name and an up arrow.</summary>
+        static void DrawFace(StringBuilder page, Dictionary dictionary, BoxLayout.Panel panel)
+        {
+            var w = panel.size.x * 1000f;
+            var h = panel.size.y * 1000f;
+            page.Append($"1 g 0.3 G 0.8 w {F(-w / 2)} {F(-h / 2)} {F(w)} {F(h)} re B\n");
+            page.Append("0 g\n");
+            foreach (var m in panel.markers)
+            {
+                var length = m.length * 1000f;
+                var module = length / Modules;
+                var left = (m.at.x - panel.center.x) * 1000f - length / 2;
+                var top = (m.at.y - panel.center.y) * 1000f + length / 2;
+                foreach (var (row, column) in BlackModules(dictionary, m.id))
+                    page.Append($"{F(left + column * module)} {F(top - (row + 1) * module)} {F(module)} {F(module)} re f\n");
+            }
+            var x = -w / 2 + 3f;
+            page.Append($"0.2 g BT /F1 8 Tf {F(x)} {F(-8f)} Td ({panel.name}) Tj ET\n");
+            // ^ : the panel's up, as printed on it
+            page.Append($"0.85 0.35 0 rg {F(x)} {F(0f)} m {F(x + 7f)} {F(0f)} l {F(x + 3.5f)} {F(8f)} l f\n");
+        }
+
+        static string F(float v) => v.ToString("0.###", CultureInfo.InvariantCulture);
 
         /// <summary>A panel: its cut outline, its markers at their places, and its name with ^ on the left.</summary>
         static void DrawPanel(StringBuilder page, Dictionary dictionary, BoxLayout.Panel panel, float x, float y)
