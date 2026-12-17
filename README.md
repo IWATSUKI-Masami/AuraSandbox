@@ -29,6 +29,7 @@ UnityProjects/
 | シーン | 作り方 | 中身 |
 |---|---|---|
 | `Assets/Rehere/Scenes/RehereAura.unity` | `Tools > Rehere > Build AURA Scene` | Rehere。写真の3Dシーンを床に実物大で置き、物体を手のレイでつかんで動かせる。操作パネル付き |
+| `Assets/TekkyuAR/Scenes/TekkyuAR.unity` | `Tools > TekkyuAR > Build AURA Scene` | TekkyuAR（2013 年の TekkyuAR の AURA 版）。透明なキューブの中の立体迷路を手でつかんで回し、鉄球をゴールへ転がす。下の「TekkyuAR」 |
 | `Assets/Scenes/SampleScene.unity` | 手で編集 | テストシーン。透過表示・ハンドリグ（近くでつかむ・指で押す・レイ）・机の上のつかめる物・押しボタン |
 
 Rehere のシーンはテストシーンをもとに作る（透過カメラ、AR Session、ハンドリグ、許可の要求を引き継ぎ、デモ用の物を外して Rehere を足す）。
@@ -84,6 +85,36 @@ $adb = "C:\Program Files\Unity\Hub\Editor\6000.6.11f1\Editor\Data\PlaybackEngine
   - ◀ Scene / Scene ▶：シーンの切り替え　In front：いま見ている方向に置き直す（パネルも目の前に戻る）
   - Floor ▲▼：床の高さを 5cm ずつ補正　Reset：読み直し（物体を写真どおりの位置に戻す）
   - ● Rec：画面録画の開始・停止（下の「録画」）
+
+## TekkyuAR
+
+SMDLab の [TekkyuAR (2013)](https://www.youtube.com/watch?v=R0BPjAOxSRo)（紙の箱のマーカーに AR の立体迷路を重ね、箱を回して鉄球を転がす）を
+AURA 向けに作り直したもの。紙の箱の代わりに、目の前に浮かぶ透明なキューブを手でつかんで回す。
+
+- **遊び方**：キューブを片手か両手でつかんで回す（つかみ直して回し続けられる）。鉄球は実際の重力の向きに転がり、
+  青い球（スタート）から緑の球（ゴール）まで運ぶとクリア。最初につかんだ時に計測が始まり、サイズごとのベストタイムが端末に残る。
+  クリアの 3 秒後に新しい迷路になる
+- **ボタン**：New（新しい迷路）／Reset（鉄球をスタートへ）／3x3x3（サイズを 3→4→5 と切り替え）／Here（キューブを目の前に戻す）
+- **仕組み**：迷路は乱数の深さ優先探索で作る完全迷路（`Maze.cs`）。鉄球は、動かない別の物理用の迷路（地下 1000m、1 セル = 1 単位）の中を、
+  キューブの向きに合わせて回した重力で転がり、表示用のキューブに位置を写す（`BallSimulation.cs`）。手で速く回しても壁をすり抜けない。
+  手を揺すった加速度も 3 割だけ効く。壁に当たると合成音のクリック音が鳴る
+- **ビルド**：`Tools > TekkyuAR > Build APK`（またはコマンド）で `Builds/TekkyuAR.apk`。パッケージ名は `com.smdlab.tekkyuar`。
+  Rehere を上書きしないように、ビルド中だけパッケージ名・製品名・シーン一覧を差し替え、終わったら戻す
+- **権限**：初回起動で求めるのはハンドトラッキング（「目、顔、体の動きのトラッキングと周囲のスキャン」）だけ。
+  Foveated Rendering が足す目のトラッキングの権限は、TekkyuAR のビルドでだけマニフェストから外している（`TekkyuARManifest.cs`。
+  AURA にはアイトラッキングが無く、外さないと「目の動きの正確なトラッキング」の確認がゲームの手前に出る）
+
+```bash
+unity command script eval --caller plugin --skill unity-cli --project-path "$P" --timeout 1500 \
+  --code 'return TekkyuAR.Editor.TekkyuARBuild.Build();'
+```
+
+```powershell
+& $adb install -r Builds\TekkyuAR.apk
+& $adb shell pm grant com.smdlab.tekkyuar android.permission.HAND_TRACKING
+& $adb shell am start -n com.smdlab.tekkyuar/com.unity3d.player.UnityPlayerGameActivity
+& $adb logcat -s Unity                      # TekkyuAR のログは "[TekkyuAR]" で始まる
+```
 
 ## 録画（デモ映像）
 

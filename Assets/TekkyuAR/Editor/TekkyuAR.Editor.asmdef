@@ -1,0 +1,20 @@
+{
+    "name": "TekkyuAR.Editor",
+    "rootNamespace": "TekkyuAR.Editor",
+    "references": [
+        "TekkyuAR.Runtime",
+        "Unity.XR.Interaction.Toolkit",
+        "Unity.RenderPipelines.Universal.Editor"
+    ],
+    "includePlatforms": [
+        "Editor"
+    ],
+    "excludePlatforms": [],
+    "allowUnsafeCode": false,
+    "overrideReferences": false,
+    "precompiledReferences": [],
+    "autoReferenced": true,
+    "defineConstraints": [],
+    "versionDefines": [],
+    "noEngineReferences": false
+}
