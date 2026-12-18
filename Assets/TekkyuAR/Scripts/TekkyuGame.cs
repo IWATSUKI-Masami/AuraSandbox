@@ -11,8 +11,10 @@ namespace TekkyuAR
     /// <summary>
     /// TekkyuAR for XREAL AURA: a see-through cube holds a 3D maze and a steel ball. Grab the cube
     /// with one or both hands and turn it so the ball rolls to the glowing green goal.
-    /// The clock starts at the first grab; the best time per maze size is kept on the device.
+    /// The clock starts when the ball leaves the start; the best time per stage is kept on the device.
     /// In box mode the maze fills a real box with ArUco markers on its faces, followed by the camera.
+    /// Clearing a stage leads to the next: after the maze in the box come dioramas standing on the
+    /// box, its base, with checkpoints to come back to after a fall.
     /// </summary>
     public sealed class TekkyuGame : MonoBehaviour
     {
@@ -37,7 +39,7 @@ namespace TekkyuAR
         const float HudDrop = 0.22f;      // ...below them, under the box held at eye level
         const float PhysicsRate = 90f;    // steps per second, the display rate of the glasses
         const float BoxTiltSmoothing = 8f; // 1/s: a camera-tracked box trembles; the ball feels its turn smoothed
-        const float MaxBallSpeed = 0.45f;  // m/s: a heavy ball in a small box never races
+        const float MaxBallSpeed = 0.15f;  // m/s: a very heavy ball never races
         const string BestKeyPrefix = "TekkyuAR.Best.";
 
         enum State { Ready, Playing, Cleared }
@@ -46,16 +48,19 @@ namespace TekkyuAR
         Transform cube;
         Transform visualRoot;
         Transform physicsRoot;
-        Transform goalMarker;
         BallSimulation ball;
         BallSounds ballSounds;
         ImpactStars stars;
         TekkyuHud hud;
         PhysicsMaterial surface;
         XRGrabInteractable grab;
-        Maze maze;
+        Maze maze;          // the maze in the box (stage 1), else null
+        StageLayout layout; // the stage being played
+        int stage;
+        int checkpoint = -1;
         State state;
         float elapsed;
+        float total;        // over the stages cleared in a row
         Coroutine nextMaze;
         IBoxTracker tracker;
         const float MinLayers = 2f;
@@ -109,7 +114,7 @@ namespace TekkyuAR
             }
             hud = TekkyuHud.Create(font, head, new (string, UnityAction)[]
             {
-                ("New", NewMaze), ("Reset", ResetBall), ("", ThirdButton), ("", FourthButton), ("", LensButton), ("", ToggleMode),
+                ("New", NewMaze), ("Reset", ResetBall), ("", ThirdButton), ("", FourthButton), ("", LensButton), ("", ToggleMode), ("Quit", QuitButton),
             });
             fitGuide = BoxGuide.Create("Calibration Box", cube, materials.edge);
             demoGuide = BoxGuide.Create("How To Turn The Box", null, materials.edge);
@@ -131,7 +136,7 @@ namespace TekkyuAR
         {
             if (boxMode) FollowBox();
             ShowMode();
-            if (maze == null || !ball.IsReady) return;
+            if (layout == null || !ball.IsReady) return;
             AnimateGoal();
             if (state == State.Playing && !ball.Paused) elapsed += Time.deltaTime;
             hud.SetTime(elapsed);
@@ -250,9 +255,9 @@ namespace TekkyuAR
             if (calibrator.IsActive) Say($"CALIB: touch the orange corner, hold ({calibrator.Count}/{MountCalibrator.Touches})");
             else if (calibrator.Failed) Say(calibrator.Status);
             else if (!tracker.IsTracking) Say("Paused: show the box's markers to the camera");
-            else if (state == State.Ready) Say("Tilt the box to roll the ball");
-            if (state == State.Ready && tracker.IsTracking && maze != null && ball.IsReady
-                && MazeCube.CellAt(maze, ball.LocalPosition) != maze.Start)
+            else if (state == State.Ready) Say(StageMessage("Tilt the box to roll the ball"));
+            if (state == State.Ready && tracker.IsTracking && layout != null && ball.IsReady
+                && layout.HasLeftStart(ball.LocalPosition))
             {
                 state = State.Playing;
                 Say("Roll the ball to the green goal");
@@ -265,13 +270,39 @@ namespace TekkyuAR
             if (Time.time >= lensMessageUntil) hud.SetStatus(text);
         }
 
+        /// <summary>"STAGE 2/3: Pyramid - ...": the panel says where the player is.</summary>
+        string StageMessage(string text) => $"STAGE {stage + 1}/{Stages.Count}: {Stages.Name(stage)} - {text}";
+
         // Checked at every physics step: a ball falling through the goal cell is there for only a few steps
         void FixedUpdate()
         {
-            if (maze == null || !ball.IsReady) return;
+            if (layout == null || !ball.IsReady || ball.Paused) return;
             var local = ball.LocalPosition;
-            if (Escaped(local)) { Debug.LogWarning("[TekkyuAR] The ball left the maze; back to the start."); ResetBall(); return; }
-            if (state != State.Cleared && MazeCube.CellAt(maze, local) == maze.Goal) Clear();
+            if (layout.HasFallen(local, checkpoint)) { Respawn(); return; }
+            var reached = layout.CheckpointReached(local, checkpoint);
+            if (reached != checkpoint)
+            {
+                checkpoint = reached;
+                LightCheckpoints();
+                hud.SetStatus("Checkpoint!");
+                Debug.Log($"[TekkyuAR] Checkpoint {checkpoint + 1}/{layout.Checkpoints.Count}");
+            }
+            if (state != State.Cleared && layout.IsAtGoal(local)) Clear();
+        }
+
+        /// <summary>A fallen ball comes back on the last checkpoint it reached; the clock goes on.</summary>
+        void Respawn()
+        {
+            ball.Teleport(layout.RespawnCentre(checkpoint));
+            hud.SetStatus(checkpoint >= 0 ? "Fell! Back to the checkpoint" : "Fell! Back to the start");
+            Debug.Log($"[TekkyuAR] Fell; back to checkpoint {checkpoint + 1}");
+        }
+
+        /// <summary>The checkpoints reached turn white; the ones ahead stay cyan.</summary>
+        void LightCheckpoints()
+        {
+            for (var i = 0; i < layout.CheckpointMarkers.Count; i++)
+                layout.CheckpointMarkers[i].sharedMaterial = i <= checkpoint ? materials.edge : materials.wallEdge;
         }
 
         void CreateCube()
@@ -304,34 +335,50 @@ namespace TekkyuAR
             DestroyChildren(visualRoot);
             DestroyChildren(physicsRoot);
             maze = null;
+            layout = null;
             if (shownBall != null) { Destroy(shownBall.gameObject); shownBall = null; }
             if (boxMode) hud.FollowHead(HudDistance, HudDrop); // also while the box is not learned yet
             if (boxMode && tracker.Model == null) return; // the maze appears once the box is learned
 
-            var dimensions = Vector3Int.one * mazeSize;
-            var extent = Vector3.one * cubeEdge;
-            if (boxMode)
-            {
-                extent = tracker.Model.size;
-                dimensions = BoxDimensions(extent, CellTarget(extent, boxCellTarget));
-            }
-            cellSize = new Vector3(extent.x / dimensions.x, extent.y / dimensions.y, extent.z / dimensions.z);
-            maze = Maze.Generate(dimensions, System.Environment.TickCount);
-            visualRoot.localScale = cellSize;
-            goalMarker = MazeCube.BuildVisual(maze, visualRoot, materials);
-            MazeCube.BuildPhysics(maze, physicsRoot, surface, PhysicsLayer);
+            var extent = boxMode ? tracker.Model.size : Vector3.one * cubeEdge;
+            if (Stages.IsDiorama(stage)) BuildDiorama(extent);
+            else BuildBoxMaze(extent);
 
             // Cells may differ a little per axis; the ball stays round, 18 mm across in the thinnest cell
-            var radiusCells = MazeCube.BallRadiusCells(cellSize);
             var thinnest = Mathf.Min(cellSize.x, cellSize.y, cellSize.z);
-            var visualBall = CreateVisualBall(radiusCells * 2f * thinnest);
-            var body = CreatePhysicsBall(radiusCells, MaxBallSpeed / thinnest);
+            var visualBall = CreateVisualBall(layout.BallRadius * 2f * thinnest);
+            var body = CreatePhysicsBall(layout.BallRadius, MaxBallSpeed / thinnest);
             ball.Init(cube, physicsRoot, visualBall, body, cellSize, ballSounds);
             body.GetComponent<BallContacts>().Hit += OnBallHit;
             ResetBall();
             hud.SetBest(LoadBest());
             PlaceHud(extent);
-            Debug.Log($"[TekkyuAR] New maze {DimensionsLabel()} in {extent * 100f:F1} cm, path {maze.PathLength} cells, goal {maze.Goal}");
+        }
+
+        /// <summary>Stage 1: the maze fills the box, in cells.</summary>
+        void BuildBoxMaze(Vector3 extent)
+        {
+            var dimensions = boxMode ? BoxDimensions(extent, CellTarget(extent, boxCellTarget)) : Vector3Int.one * mazeSize;
+            cellSize = new Vector3(extent.x / dimensions.x, extent.y / dimensions.y, extent.z / dimensions.z);
+            maze = Maze.Generate(dimensions, System.Environment.TickCount);
+            visualRoot.localScale = cellSize;
+            var goal = MazeCube.BuildVisual(maze, visualRoot, materials);
+            MazeCube.BuildPhysics(maze, physicsRoot, surface, PhysicsLayer);
+            layout = Stages.InTheBox(maze, MazeCube.BallRadiusCells(cellSize), goal);
+            Debug.Log($"[TekkyuAR] Stage 1: maze {DimensionsLabel()} in {extent * 100f:F1} cm, path {maze.PathLength} cells, goal {maze.Goal}");
+        }
+
+        /// <summary>The later stages stand on the box, in centimetres.</summary>
+        void BuildDiorama(Vector3 extent)
+        {
+            cellSize = Vector3.one * Stages.UnitMetres;
+            visualRoot.localScale = cellSize;
+            var diorama = new Diorama(visualRoot, physicsRoot, surface, PhysicsLayer);
+            var boxCm = extent / Stages.UnitMetres;
+            layout = stage == 1
+                ? Stages.OnTheLid(diorama, boxCm, System.Environment.TickCount, materials)
+                : Stages.Pyramid(diorama, boxCm, materials);
+            Debug.Log($"[TekkyuAR] Stage {stage + 1}: {layout.Name} on {boxCm:F1} cm, {layout.Checkpoints.Count} checkpoints");
         }
 
         /// <summary>
@@ -363,9 +410,9 @@ namespace TekkyuAR
             sphere.sharedMaterial = surface;
             var body = go.AddComponent<Rigidbody>();
             body.useGravity = false; // gravity comes from the cube's frame
-            body.mass = 0.024f;      // 18 mm of steel
-            body.linearDamping = 0.6f;
-            body.angularDamping = 0.8f;
+            body.mass = 0.024f;      // 18 mm of steel; it plays as a ball of a ton, slow to start and to turn
+            body.linearDamping = 1.5f;
+            body.angularDamping = 1.5f;
             body.interpolation = RigidbodyInterpolation.Interpolate;
             body.collisionDetectionMode = CollisionDetectionMode.ContinuousDynamic;
             body.maxLinearVelocity = maxSpeed;
@@ -392,6 +439,7 @@ namespace TekkyuAR
         void Clear()
         {
             state = State.Cleared;
+            total += elapsed;
             var best = LoadBest();
             var isBest = !best.HasValue || elapsed < best.Value;
             if (isBest)
@@ -401,19 +449,31 @@ namespace TekkyuAR
                 hud.SetBest(elapsed);
             }
             hud.SetStatus(isBest ? $"GOAL!  NEW BEST {TekkyuHud.FormatTime(elapsed)}" : $"GOAL!  {TekkyuHud.FormatTime(elapsed)}");
-            Debug.Log($"[TekkyuAR] Goal in {elapsed:F2}s (best {(isBest ? elapsed : best.Value):F2}s)");
-            nextMaze = StartCoroutine(NextMazeLater());
+            Debug.Log($"[TekkyuAR] Stage {stage + 1} goal in {elapsed:F2}s (best {(isBest ? elapsed : best.Value):F2}s)");
+            nextMaze = StartCoroutine(NextStageLater());
         }
 
-        IEnumerator NextMazeLater()
+        /// <summary>On to the next stage; after the last, the total time, then the first stage again.</summary>
+        IEnumerator NextStageLater()
         {
             yield return new WaitForSeconds(nextMazeDelay);
+            if (stage + 1 >= Stages.Count)
+            {
+                hud.SetStatus($"ALL CLEAR!  TOTAL {TekkyuHud.FormatTime(total)}");
+                Debug.Log($"[TekkyuAR] All clear in {total:F2}s");
+                yield return new WaitForSeconds(nextMazeDelay * 2f);
+                total = 0f;
+            }
+            stage = (stage + 1) % Stages.Count;
             nextMaze = null;
             BuildMaze();
         }
 
+        /// <summary>From the first stage again, with a new maze.</summary>
         void NewMaze()
         {
+            stage = 0;
+            total = 0f;
             BuildMaze();
             Debug.Log("[TekkyuAR] Button: New");
         }
@@ -421,12 +481,14 @@ namespace TekkyuAR
         void ResetBall()
         {
             if (nextMaze != null) { StopCoroutine(nextMaze); nextMaze = null; }
-            if (maze == null) return;
-            ball.Teleport(MazeCube.CellCenter(maze, maze.Start));
+            if (layout == null) return;
+            ball.Teleport(layout.RespawnCentre(-1));
+            checkpoint = -1;
+            LightCheckpoints();
             elapsed = 0f;
             state = State.Ready;
             hud.SetTime(0f);
-            hud.SetStatus(boxMode ? "Tilt the box to roll the ball" : "Grab the cube and turn it");
+            hud.SetStatus(StageMessage(boxMode ? "Tilt the box to roll the ball" : "Grab the cube and turn it"));
         }
 
         void CycleSize()
@@ -465,6 +527,22 @@ namespace TekkyuAR
             Debug.Log("[TekkyuAR] Button: Calib start");
         }
 
+        const float QuitConfirmSeconds = 3f;
+        float quitArmedUntil = -1f;
+
+        /// <summary>Quits on a second press within a few seconds, so a stray ray does not end the game.</summary>
+        void QuitButton()
+        {
+            if (Time.unscaledTime < quitArmedUntil)
+            {
+                Debug.Log("[TekkyuAR] Button: Quit");
+                Application.Quit();
+                return;
+            }
+            quitArmedUntil = Time.unscaledTime + QuitConfirmSeconds;
+            hud.SetStatus("Press Quit again to exit");
+        }
+
         /// <summary>Measures the lens with the printed board; the same button stops it.</summary>
         void LensButton()
         {
@@ -495,7 +573,8 @@ namespace TekkyuAR
         {
             // A held box moves and drops out of sight: its panel stays in front of the eyes instead
             if (boxMode) hud.FollowHead(HudDistance, HudDrop);
-            else hud.Follow(cube, Mathf.Max(extent.x, extent.y, extent.z) * 0.5f + HudGap + TekkyuHud.HalfHeightMetres);
+            else hud.Follow(cube, Mathf.Max(extent.x, extent.y, extent.z) * 0.5f + layout.HeightAboveBox + HudGap
+                + TekkyuHud.HalfHeightMetres);
         }
 
         void ApplyMode()
@@ -546,16 +625,10 @@ namespace TekkyuAR
 
         void AnimateGoal()
         {
-            if (goalMarker == null) return;
+            if (layout.GoalMarker == null) return;
             var speed = state == State.Cleared ? 12f : 3f;
             var pulse = 1f + 0.15f * Mathf.Sin(Time.time * speed);
-            goalMarker.localScale = Vector3.one * (MazeCube.GoalMarkerSize * pulse);
-        }
-
-        bool Escaped(Vector3 local)
-        {
-            var limit = MazeCube.HalfExtents(maze) + Vector3.one * 0.5f;
-            return Mathf.Abs(local.x) > limit.x || Mathf.Abs(local.y) > limit.y || Mathf.Abs(local.z) > limit.z;
+            layout.GoalMarker.localScale = MazeCube.RoundIn(cellSize) * (layout.GoalMarkerSize * pulse);
         }
 
         string DimensionsLabel()
@@ -567,6 +640,7 @@ namespace TekkyuAR
         // Cubes keep their old keys ("3"); boxes are kept by their cells, sorted so the box's turn does not matter
         string BestKey()
         {
+            if (maze == null) return $"{BestKeyPrefix}Stage{stage + 1}.{(boxMode ? "Box" : "Cube")}";
             var d = maze.Dimensions;
             if (d.x == d.y && d.y == d.z) return BestKeyPrefix + d.x;
             var sorted = new[] { d.x, d.y, d.z };

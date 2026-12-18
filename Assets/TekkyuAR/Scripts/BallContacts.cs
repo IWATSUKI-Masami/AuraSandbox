@@ -13,10 +13,12 @@ namespace TekkyuAR
     [RequireComponent(typeof(Rigidbody))]
     public sealed class BallContacts : MonoBehaviour
     {
-        public const float MinHitSpeed = 0.05f;   // m/s into the wall: slower touches are silent
+        public const float MinHitSpeed = 0.03f;   // m/s into the wall: slower touches are silent
         public const float MinHitInterval = 0.09f; // s: one wall struck once, not once per contact point
+        const float SameWallCosine = 0.9f;
 
         readonly List<Vector3> normals = new List<Vector3>();
+        readonly List<Vector3> previous = new List<Vector3>(); // the step before: a wall leant on
         float metresPerCell = 0.03f;
         float lastHitTime = -1f;
 
@@ -31,7 +33,12 @@ namespace TekkyuAR
         public void Init(float metresPerCell) => this.metresPerCell = metresPerCell;
 
         /// <summary>Called by the simulation once it has read the contacts, before the next physics step fills them again.</summary>
-        public void ClearContacts() => normals.Clear();
+        public void ClearContacts()
+        {
+            previous.Clear();
+            previous.AddRange(normals);
+            normals.Clear();
+        }
 
         void OnCollisionEnter(Collision collision)
         {
@@ -40,7 +47,8 @@ namespace TekkyuAR
             var contact = collision.GetContact(0);
             // Only the speed into the wall makes a sound: a ball rolling along a wall is not hitting it
             var speed = Mathf.Abs(Vector3.Dot(collision.relativeVelocity, contact.normal)) * metresPerCell;
-            if (!IsHit(speed, Time.time - lastHitTime)) return;
+            // A ball leaning on a wall touches it again and again as the hand trembles: not a hit
+            if (!IsHit(speed, Time.time - lastHitTime) || WasTouching(contact.normal, previous)) return;
             lastHitTime = Time.time;
             Hit?.Invoke(contact.point, contact.normal, speed);
         }
@@ -50,6 +58,14 @@ namespace TekkyuAR
         void Collect(Collision collision)
         {
             for (var i = 0; i < collision.contactCount; i++) normals.Add(collision.GetContact(i).normal);
+        }
+
+        /// <summary>Whether the ball touched a wall facing this way in the step before.</summary>
+        public static bool WasTouching(Vector3 normal, IReadOnlyList<Vector3> before)
+        {
+            foreach (var n in before)
+                if (Vector3.Dot(n, normal) > SameWallCosine) return true;
+            return false;
         }
 
         public static bool IsHit(float speedIntoWall, float sinceLastHit) =>

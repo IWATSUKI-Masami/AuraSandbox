@@ -15,7 +15,7 @@ namespace TekkyuAR
     public sealed class TekkyuHud : MonoBehaviour
     {
         const float PixelsToMetres = 0.0004f;
-        const float Width = 640f;
+        const float Width = 720f; // wide enough for seven buttons of three Japanese characters
         const float Height = 250f;
         public const float HalfHeightMetres = Height * PixelsToMetres * 0.5f;
         const float FollowSpeed = 6f; // 1/s
@@ -27,6 +27,7 @@ namespace TekkyuAR
         static readonly Color ActiveColor = new Color(1f, 0.6f, 0.15f, 0.95f);   // the mode now running
         static readonly Color PressedColor = new Color(1f, 1f, 1f, 1f);
         const float FlashSeconds = 0.35f;
+        const float ButtonPadding = 4f; // px between a button's edge and its label
 
         Text timeText;
         Text bestText;
@@ -80,7 +81,7 @@ namespace TekkyuAR
             // The label names the language it switches to, so it is always in that language's script
             hud.languageLabel = CreateButton(font, rect, "", () => Loc.IsJapanese = !Loc.IsJapanese,
                 new Vector2(0.8f, 0.64f), new Vector2(1f, 0.98f));
-            hud.languageLabel.fontSize = 26;
+            hud.languageLabel.resizeTextMaxSize = 26;
             hud.statusText = CreateText(font, rect, "Status", 28, TextAnchor.MiddleLeft, TextColor,
                 new Vector2(0f, 0.36f), new Vector2(1f, 0.6f));
 
@@ -313,6 +314,13 @@ namespace TekkyuAR
             button.colors = colors;
             button.onClick.AddListener(action);
             var text = CreateText(font, rect, "Label", 30, TextAnchor.MiddleCenter, TextColor, Vector2.zero, Vector2.one);
+            // A narrow button keeps its label inside it: the text shrinks to fit rather than running into the next
+            text.rectTransform.offsetMin = new Vector2(ButtonPadding, 0f);
+            text.rectTransform.offsetMax = new Vector2(-ButtonPadding, 0f);
+            text.horizontalOverflow = HorizontalWrapMode.Wrap;
+            text.resizeTextForBestFit = true;
+            text.resizeTextMinSize = 14;
+            text.resizeTextMaxSize = 30;
             text.text = label;
             return text;
         }

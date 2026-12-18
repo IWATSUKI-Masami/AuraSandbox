@@ -15,6 +15,8 @@ namespace TekkyuAR
         public Material goal;
         public Material wallEdge;
         public Material star;
+        public Material stone; // what stands on the box: plates, tiers
+        public Material ramp;  // the slopes up them
     }
 
     /// <summary>
@@ -104,7 +106,7 @@ namespace TekkyuAR
         }
 
         /// <summary>The 12 edges of a box of the given size around a centre.</summary>
-        static IEnumerable<(Vector3, Vector3)> BoxEdges(Vector3 center, Vector3 size, float thickness)
+        public static IEnumerable<(Vector3, Vector3)> BoxEdges(Vector3 center, Vector3 size, float thickness)
         {
             var h = size * 0.5f;
             for (var axis = 0; axis < 3; axis++)
@@ -153,6 +155,16 @@ namespace TekkyuAR
         /// <summary>The 12 edges of the box, drawn brighter so its shape reads on see-through glasses.</summary>
         static IEnumerable<(Vector3, Vector3)> Edges(Vector3Int dimensions) =>
             BoxEdges(Vector3.zero, (Vector3)dimensions + Vector3.one * WallThickness, EdgeThickness);
+
+        /// <summary>
+        /// The local scale that keeps a child round under a parent scaled by cellSize: cells of a box
+        /// are not cubes, so a sphere scaled alike on every axis would come out as an ellipsoid.
+        /// </summary>
+        public static Vector3 RoundIn(Vector3 cellSize)
+        {
+            var k = Mathf.Min(cellSize.x, cellSize.y, cellSize.z);
+            return new Vector3(k / cellSize.x, k / cellSize.y, k / cellSize.z);
+        }
 
         static Transform CreateMarker(string name, Transform parent, Vector3 center, Material material)
         {

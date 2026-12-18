@@ -53,6 +53,8 @@ namespace TekkyuAR.Editor
             m.FindPropertyRelative("goal").objectReferenceValue = materials.goal;
             m.FindPropertyRelative("wallEdge").objectReferenceValue = materials.wallEdge;
             m.FindPropertyRelative("star").objectReferenceValue = materials.star;
+            m.FindPropertyRelative("stone").objectReferenceValue = materials.stone;
+            m.FindPropertyRelative("ramp").objectReferenceValue = materials.ramp;
             so.FindProperty("boxTrackerSource").objectReferenceValue = AddBoxTracker(game.gameObject);
             so.ApplyModifiedPropertiesWithoutUndo();
 
@@ -102,6 +104,9 @@ namespace TekkyuAR.Editor
                 goal = Unlit("Goal", new Color(0.3f, 1f, 0.35f)),
                 wallEdge = Unlit("Wall Edge", new Color(0.45f, 0.9f, 1f)),
                 star = Additive("Impact Star"),
+                // Sandstone that stands on the box; the slopes up it a warmer orange
+                stone = Lit("Stone", new Color(1f, 0.85f, 0.55f, 0.6f), new Color(0.35f, 0.26f, 0.1f), 0f, 0.4f),
+                ramp = Lit("Ramp", new Color(1f, 0.6f, 0.2f, 0.75f), new Color(0.45f, 0.2f, 0.03f), 0f, 0.4f),
             };
             AssetDatabase.SaveAssets();
             return result;

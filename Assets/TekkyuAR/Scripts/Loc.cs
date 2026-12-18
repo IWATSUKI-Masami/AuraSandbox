@@ -55,6 +55,8 @@ namespace TekkyuAR
             ["Here"] = "ここへ",
             ["Cube"] = "立方体",
             ["Box"] = "箱",
+            ["Quit"] = "終了",
+            ["Press Quit again to exit"] = "もう一度「終了」を押すと終わります",
             ["BEST"] = "ベスト",
             // Play
             ["Show the box's markers to the camera"] = "箱のマーカーをカメラに見せて",
@@ -64,6 +66,13 @@ namespace TekkyuAR
             ["Grab the cube and turn it"] = "立方体をつかんで回そう",
             ["Calibration stopped"] = "校正をやめました",
             ["Learn the box first"] = "先に箱を学習してください",
+            ["Fell! Back to the checkpoint"] = "落ちた！ チェックポイントから",
+            ["Fell! Back to the start"] = "落ちた！ スタートから",
+            ["Checkpoint!"] = "チェックポイント！",
+            // Stages
+            ["Maze in the box"] = "箱の中の迷路",
+            ["Maze on the lid"] = "天板の迷路",
+            ["Pyramid"] = "ピラミッド",
             // Lens
             ["The camera is not ready yet"] = "カメラの準備がまだです",
             ["Hold the whole sheet 30-50 cm away"] = "ボード全体を 30〜50cm 先に持って",
@@ -103,6 +112,9 @@ namespace TekkyuAR
             (new Regex(@"^Touch box corners with a fingertip and hold \((\d+)/(\d+)\)$"),
                 m => $"指先で箱の角に触れて止める ({m.Groups[1]}/{m.Groups[2]})"),
             (new Regex(@"^Touch a different corner \((\d+)/(\d+)\)$"), m => $"別の角に触れて ({m.Groups[1]}/{m.Groups[2]})"),
+            (new Regex(@"^STAGE (\d+)/(\d+): (.+?) - (.+)$"),
+                m => $"ステージ {m.Groups[1]}/{m.Groups[2]} {ToJapanese(m.Groups[3].Value)}：{ToJapanese(m.Groups[4].Value)}"),
+            (new Regex(@"^ALL CLEAR!  TOTAL (.+)$"), m => $"全ステージクリア！ 合計 {m.Groups[1]}"),
             (new Regex(@"^GOAL!  NEW BEST (.+)$"), m => $"ゴール！ 新記録 {m.Groups[1]}"),
             (new Regex(@"^GOAL!  (.+)$"), m => $"ゴール！ {m.Groups[1]}"),
             (new Regex(@"^(\d+)/(\d+): (.*)$"), m => $"{m.Groups[1]}/{m.Groups[2]}: {ToJapanese(m.Groups[3].Value)}"),

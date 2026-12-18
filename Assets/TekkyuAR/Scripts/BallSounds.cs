@@ -12,10 +12,11 @@ namespace TekkyuAR
     {
         const string RollClipPath = "Sounds/TekkyuRoll";
         const string HitClipPath = "Sounds/TekkyuImpact";
-        const float FullRollSpeed = 0.25f; // m/s: the rumble at full volume
+        const float FullRollSpeed = 0.12f; // m/s: the rumble at full volume
+        const float SilentSpeed = 0.006f;  // m/s: slower than this, a heavy ball makes no sound
         const float MaxRollVolume = 0.8f;
         const float RollFade = 10f;        // 1/s
-        const float FullHitSpeed = 0.35f;  // m/s into the wall: the knock at full volume
+        const float FullHitSpeed = 0.15f;  // m/s into the wall: the knock at full volume
         const float MinHitVolume = 0.15f;
 
         static AudioClip rollClip;
@@ -43,11 +44,11 @@ namespace TekkyuAR
         public void Roll(float speed, bool touching)
         {
             if (roll.clip == null) return;
-            var wanted = touching ? MaxRollVolume * Mathf.Clamp01(speed / FullRollSpeed) : 0f;
+            var wanted = touching && speed > SilentSpeed ? MaxRollVolume * Mathf.Clamp01(speed / FullRollSpeed) : 0f;
             rollVolume = Mathf.Lerp(rollVolume, wanted, 1f - Mathf.Exp(-RollFade * Time.deltaTime));
             roll.volume = rollVolume;
             // A heavy ball rumbles low; it rises a little with speed
-            roll.pitch = Mathf.Lerp(0.7f, 1.05f, Mathf.Clamp01(speed / (FullRollSpeed * 1.5f)));
+            roll.pitch = Mathf.Lerp(0.6f, 0.9f, Mathf.Clamp01(speed / (FullRollSpeed * 1.5f)));
             if (rollVolume > 0.01f && !roll.isPlaying)
             {
                 roll.time = Random.Range(0f, roll.clip.length); // not the same bump every start
@@ -59,7 +60,7 @@ namespace TekkyuAR
         public void Knock(float speedIntoWall)
         {
             var volume = Mathf.Lerp(MinHitVolume, 1f, Mathf.Clamp01(speedIntoWall / FullHitSpeed));
-            hit.pitch = Random.Range(0.9f, 1.05f);
+            hit.pitch = Random.Range(0.75f, 0.88f); // a ton of steel: lower than the clip
             hit.PlayOneShot(hitClip, volume);
         }
 

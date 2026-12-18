@@ -19,15 +19,16 @@ namespace TekkyuAR
         [Tooltip("How much of the cube's acceleration (hand shakes) the ball feels. 0 = gravity only.")]
         [SerializeField, Range(0f, 1f)] float inertiaScale = 0.3f;
         [Tooltip("Part of the real gravity that rolls the ball: below 1 it rolls slower, like a toy in slow motion.")]
-        [SerializeField, Range(0.1f, 1f)] float gravityScale = 0.55f;
+        [SerializeField, Range(0.1f, 1f)] float gravityScale = 0.3f;
         [Tooltip("Rolling resistance as a part of gravity: the ball stays still on a floor tilted less than this.")]
-        [SerializeField, Range(0f, 0.2f)] float rollingResistance = 0.05f;
+        [SerializeField, Range(0f, 0.2f)] float rollingResistance = 0.08f;
 
         const float MaxInertiaG = 2f;         // a jolt never exceeds twice the gravity
         const float VelocitySmoothing = 12f;  // 1/s, hand tracking is noisy at the frame rate
         const float AccelSmoothing = 6f;      // 1/s
         const float FloorCosine = 0.7f;       // a contact this much against gravity is a floor
-        const float RestSpeed = 0.01f;        // m/s: slower than this on a floor, the ball stops
+        const float RestSpeed = 0.01f;        // m/s: slower than this, held by what it touches, the ball stops
+        const float WakeFactor = 1.5f;        // a resting ball starts again only when pushed clearly harder
 
         Transform cube;
         Transform physicsRoot;
@@ -44,6 +45,7 @@ namespace TekkyuAR
         bool hasLastPosition;
         Quaternion tilt = Quaternion.identity; // the cube's turn, smoothed when TiltSmoothing > 0
         bool hasTilt;
+        bool resting; // held still by the floor and walls it leans on
 
         public bool IsReady => body != null;
 
@@ -93,6 +95,7 @@ namespace TekkyuAR
         {
             hasLastPosition = false;
             hasTilt = false;
+            resting = false;
             cubeVelocity = cubeAcceleration = Vector3.zero;
         }
 
@@ -130,7 +133,7 @@ namespace TekkyuAR
                 var rawAcceleration = (cubeVelocity - previousVelocity) / dt;
                 cubeAcceleration = Vector3.Lerp(cubeAcceleration, rawAcceleration, 1f - Mathf.Exp(-AccelSmoothing * dt));
             }
-            if (sounds != null) sounds.Roll(Speed, touching);
+            if (sounds != null) sounds.Roll(resting ? 0f : Speed, touching);
         }
 
         bool touching; // the ball touched something in the last physics step
@@ -157,28 +160,48 @@ namespace TekkyuAR
         }
 
         /// <summary>
-        /// On a floor, a steady push against the motion; and on a floor almost level, a push that
-        /// cancels the slope, so the ball rests instead of creeping into the walls.
+        /// On a floor, a steady push against the motion. A slow ball leaning on a floor, or in a
+        /// corner against walls, stays still unless what is left of the push is more than the
+        /// resistance: it rests instead of creeping and shivering against the walls, and stays silent.
         /// </summary>
         Vector3 RollingResistance(Vector3 acceleration)
         {
-            if (rollingResistance <= 0f || acceleration.sqrMagnitude < 1e-8f) return Vector3.zero;
-            var down = acceleration.normalized;
+            if (rollingResistance <= 0f || acceleration.sqrMagnitude < 1e-8f || !contacts.IsTouching)
+            {
+                resting = false;
+                return Vector3.zero;
+            }
+            var limit = rollingResistance * acceleration.magnitude;
+            var free = FreeAcceleration(acceleration, contacts.Normals);
+            var slow = body.linearVelocity.magnitude * metresPerCell < RestSpeed;
+            resting = (resting || slow) && free.magnitude <= limit * (resting ? WakeFactor : 1f);
+            if (resting)
+            {
+                body.linearVelocity = Vector3.zero;
+                body.angularVelocity = Vector3.zero;
+                return -acceleration; // what it leans on holds it
+            }
             var floor = Vector3.zero;
+            var down = acceleration.normalized;
             foreach (var n in contacts.Normals)
                 if (Vector3.Dot(n, -down) > FloorCosine) { floor = n; break; }
             if (floor == Vector3.zero) return Vector3.zero;
-
-            var slope = acceleration - floor * Vector3.Dot(acceleration, floor); // along the floor
-            var limit = rollingResistance * acceleration.magnitude;
             var velocity = body.linearVelocity - floor * Vector3.Dot(body.linearVelocity, floor);
-            if (velocity.magnitude * metresPerCell < RestSpeed && slope.magnitude <= limit)
-            {
-                body.linearVelocity -= velocity;
-                body.angularVelocity = Vector3.zero;
-                return -slope;
-            }
             return velocity.sqrMagnitude > 1e-8f ? -velocity.normalized * limit : Vector3.zero;
+        }
+
+        /// <summary>The push left once the floor and walls the ball is pressed against take their part.</summary>
+        public static Vector3 FreeAcceleration(Vector3 acceleration, System.Collections.Generic.IReadOnlyList<Vector3> normals)
+        {
+            var free = acceleration;
+            // Twice, for a corner: taking one wall's part can push into the other
+            for (var pass = 0; pass < 2; pass++)
+                foreach (var n in normals)
+                {
+                    var into = Vector3.Dot(free, n);
+                    if (into < 0f) free -= n * into;
+                }
+            return free;
         }
 
         void LateUpdate()
