@@ -7,6 +7,10 @@ namespace TekkyuAR
     /// Gravity is turned into the frame of the hand-held cube, so turning the cube turns the
     /// world for the ball. A part of the cube's own acceleration is added the other way, so a
     /// quick shake jolts the ball like a real toy. The visible ball mirrors the physics ball.
+    ///
+    /// The ball is a heavy steel ball that rolls slowly: gravity is scaled down, and a rolling
+    /// resistance holds it still on a floor that is nearly level. A camera-tracked box trembles a
+    /// little every frame; the tilt is smoothed, so the ball does not shiver against the walls.
     /// </summary>
     [DisallowMultipleComponent]
     [DefaultExecutionOrder(100)] // after XRI has moved the cube this frame
@@ -14,21 +18,32 @@ namespace TekkyuAR
     {
         [Tooltip("How much of the cube's acceleration (hand shakes) the ball feels. 0 = gravity only.")]
         [SerializeField, Range(0f, 1f)] float inertiaScale = 0.3f;
+        [Tooltip("Part of the real gravity that rolls the ball: below 1 it rolls slower, like a toy in slow motion.")]
+        [SerializeField, Range(0.1f, 1f)] float gravityScale = 0.55f;
+        [Tooltip("Rolling resistance as a part of gravity: the ball stays still on a floor tilted less than this.")]
+        [SerializeField, Range(0f, 0.2f)] float rollingResistance = 0.05f;
 
         const float MaxInertiaG = 2f;         // a jolt never exceeds twice the gravity
         const float VelocitySmoothing = 12f;  // 1/s, hand tracking is noisy at the frame rate
         const float AccelSmoothing = 6f;      // 1/s
+        const float FloorCosine = 0.7f;       // a contact this much against gravity is a floor
+        const float RestSpeed = 0.01f;        // m/s: slower than this on a floor, the ball stops
 
         Transform cube;
         Transform physicsRoot;
         Transform visualBall;
         Rigidbody body;
+        BallContacts contacts;
+        BallSounds sounds;
         Vector3 cellSize; // metres per cell on each axis (a box may have slightly unequal cells)
+        float metresPerCell;
 
         Vector3 lastCubePosition;
         Vector3 cubeVelocity;
         Vector3 cubeAcceleration;
         bool hasLastPosition;
+        Quaternion tilt = Quaternion.identity; // the cube's turn, smoothed when TiltSmoothing > 0
+        bool hasTilt;
 
         public bool IsReady => body != null;
 
@@ -37,7 +52,6 @@ namespace TekkyuAR
 
         public Rigidbody Body => body;
 
-        /// <summary>0 while a camera tracks a real box: its measured motion is too noisy to shake the ball.</summary>
         /// <summary>A paused ball stays where it is, whatever the cube does (while learning or calibrating).</summary>
         public bool Paused
         {
@@ -50,15 +64,27 @@ namespace TekkyuAR
             }
         }
 
+        /// <summary>0 while a camera tracks a real box: its measured motion is too noisy to shake the ball.</summary>
         public float InertiaScale { get => inertiaScale; set => inertiaScale = Mathf.Clamp01(value); }
 
-        public void Init(Transform cube, Transform physicsRoot, Transform visualBall, Rigidbody body, Vector3 cellSize)
+        /// <summary>1/s; 0 follows the cube's turn at once (a hand-held virtual cube), more smooths a trembling tracked box.</summary>
+        public float TiltSmoothing { get; set; }
+
+        /// <summary>The ball's speed in metres per second at the real scale.</summary>
+        public float Speed => body == null || body.isKinematic ? 0f : body.linearVelocity.magnitude * metresPerCell;
+
+        public void Init(Transform cube, Transform physicsRoot, Transform visualBall, Rigidbody body, Vector3 cellSize,
+            BallSounds sounds)
         {
             this.cube = cube;
             this.physicsRoot = physicsRoot;
             this.visualBall = visualBall;
             this.body = body;
             this.cellSize = cellSize;
+            this.sounds = sounds;
+            metresPerCell = (cellSize.x + cellSize.y + cellSize.z) / 3f;
+            contacts = body.GetComponent<BallContacts>();
+            contacts.Init(metresPerCell);
             ResetTracking();
         }
 
@@ -66,6 +92,7 @@ namespace TekkyuAR
         public void ResetTracking()
         {
             hasLastPosition = false;
+            hasTilt = false;
             cubeVelocity = cubeAcceleration = Vector3.zero;
         }
 
@@ -82,30 +109,76 @@ namespace TekkyuAR
             body.isKinematic = wasPaused;
         }
 
+        /// <summary>A point of the physics copy, in the cube's space in metres (where the visible ball is).</summary>
+        public Vector3 ToCube(Vector3 physicsPoint) => Vector3.Scale(physicsRoot.InverseTransformPoint(physicsPoint), cellSize);
+
+        /// <summary>A direction of the physics copy, in the cube's space.</summary>
+        public Vector3 DirectionToCube(Vector3 physicsDirection) => Vector3.Scale(physicsDirection, cellSize).normalized;
+
         void Update()
         {
             if (!IsReady || Time.deltaTime <= 0f) return;
             var dt = Time.deltaTime;
             var position = cube.position;
-            if (!hasLastPosition) { lastCubePosition = position; hasLastPosition = true; return; }
-
-            var rawVelocity = (position - lastCubePosition) / dt;
-            lastCubePosition = position;
-            var previousVelocity = cubeVelocity;
-            cubeVelocity = Vector3.Lerp(cubeVelocity, rawVelocity, 1f - Mathf.Exp(-VelocitySmoothing * dt));
-            var rawAcceleration = (cubeVelocity - previousVelocity) / dt;
-            cubeAcceleration = Vector3.Lerp(cubeAcceleration, rawAcceleration, 1f - Mathf.Exp(-AccelSmoothing * dt));
+            if (!hasLastPosition) { lastCubePosition = position; hasLastPosition = true; }
+            else
+            {
+                var rawVelocity = (position - lastCubePosition) / dt;
+                lastCubePosition = position;
+                var previousVelocity = cubeVelocity;
+                cubeVelocity = Vector3.Lerp(cubeVelocity, rawVelocity, 1f - Mathf.Exp(-VelocitySmoothing * dt));
+                var rawAcceleration = (cubeVelocity - previousVelocity) / dt;
+                cubeAcceleration = Vector3.Lerp(cubeAcceleration, rawAcceleration, 1f - Mathf.Exp(-AccelSmoothing * dt));
+            }
+            if (sounds != null) sounds.Roll(Speed, touching);
         }
+
+        bool touching; // the ball touched something in the last physics step
 
         void FixedUpdate()
         {
-            if (!IsReady || Paused) return;
-            var toCube = Quaternion.Inverse(cube.rotation);
+            if (!IsReady) return;
+            touching = contacts.IsTouching;
+            if (Paused) { contacts.ClearContacts(); return; }
+            var dt = Time.fixedDeltaTime;
+            tilt = !hasTilt || TiltSmoothing <= 0f
+                ? cube.rotation
+                : Quaternion.Slerp(tilt, cube.rotation, 1f - Mathf.Exp(-TiltSmoothing * dt));
+            hasTilt = true;
+
+            var toCube = Quaternion.Inverse(tilt);
             var inertia = Vector3.ClampMagnitude(-cubeAcceleration * inertiaScale, MaxInertiaG * Physics.gravity.magnitude);
             // Metres per second squared in the world, cells per second squared in the physics copy
-            var local = toCube * (Physics.gravity + inertia);
+            var local = toCube * (Physics.gravity * gravityScale + inertia);
             var acceleration = new Vector3(local.x / cellSize.x, local.y / cellSize.y, local.z / cellSize.z);
+            acceleration += RollingResistance(acceleration);
             body.AddForce(acceleration, ForceMode.Acceleration);
+            contacts.ClearContacts(); // the next physics step collects them again
+        }
+
+        /// <summary>
+        /// On a floor, a steady push against the motion; and on a floor almost level, a push that
+        /// cancels the slope, so the ball rests instead of creeping into the walls.
+        /// </summary>
+        Vector3 RollingResistance(Vector3 acceleration)
+        {
+            if (rollingResistance <= 0f || acceleration.sqrMagnitude < 1e-8f) return Vector3.zero;
+            var down = acceleration.normalized;
+            var floor = Vector3.zero;
+            foreach (var n in contacts.Normals)
+                if (Vector3.Dot(n, -down) > FloorCosine) { floor = n; break; }
+            if (floor == Vector3.zero) return Vector3.zero;
+
+            var slope = acceleration - floor * Vector3.Dot(acceleration, floor); // along the floor
+            var limit = rollingResistance * acceleration.magnitude;
+            var velocity = body.linearVelocity - floor * Vector3.Dot(body.linearVelocity, floor);
+            if (velocity.magnitude * metresPerCell < RestSpeed && slope.magnitude <= limit)
+            {
+                body.linearVelocity -= velocity;
+                body.angularVelocity = Vector3.zero;
+                return -slope;
+            }
+            return velocity.sqrMagnitude > 1e-8f ? -velocity.normalized * limit : Vector3.zero;
         }
 
         void LateUpdate()
@@ -113,7 +186,7 @@ namespace TekkyuAR
             if (!IsReady) return;
             // The interpolated transform, not the body, so the ball moves smoothly between physics steps
             // Cells to metres per axis: the ball is a child of the cube, which is not stretched
-            visualBall.localPosition = Vector3.Scale(physicsRoot.InverseTransformPoint(body.transform.position), cellSize);
+            visualBall.localPosition = ToCube(body.transform.position);
             visualBall.localRotation = Quaternion.Inverse(physicsRoot.rotation) * body.transform.rotation;
         }
     }

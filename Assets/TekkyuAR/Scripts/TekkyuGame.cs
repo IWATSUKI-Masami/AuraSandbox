@@ -10,7 +10,7 @@ namespace TekkyuAR
 {
     /// <summary>
     /// TekkyuAR for XREAL AURA: a see-through cube holds a 3D maze and a steel ball. Grab the cube
-    /// with one or both hands and turn it so the ball rolls from the blue start to the green goal.
+    /// with one or both hands and turn it so the ball rolls to the glowing green goal.
     /// The clock starts at the first grab; the best time per maze size is kept on the device.
     /// In box mode the maze fills a real box with ArUco markers on its faces, followed by the camera.
     /// </summary>
@@ -27,7 +27,7 @@ namespace TekkyuAR
         [Tooltip("Follows a real box (an IBoxTracker). Without one, only the virtual cube is offered.")]
         [SerializeField] MonoBehaviour boxTrackerSource;
         [Tooltip("Wanted cell size in a real box, metres; each side gets a whole number of cells.")]
-        [SerializeField] float boxCellTarget = 0.018f; // a business-card box (95×60×28 mm) gets 5×3×2 cells
+        [SerializeField] float boxCellTarget = 0.038f; // a tissue box (226×116×52 mm) gets a one-layer 6×3 maze
         [SerializeField] float virtualInertia = 0.3f;
 
         const int PhysicsLayer = 2; // Ignore Raycast; the hand rays never reach the physics copy because it is far below
@@ -36,6 +36,8 @@ namespace TekkyuAR
         const float HudDistance = 0.6f;   // box mode: the panel in front of the eyes...
         const float HudDrop = 0.22f;      // ...below them, under the box held at eye level
         const float PhysicsRate = 90f;    // steps per second, the display rate of the glasses
+        const float BoxTiltSmoothing = 8f; // 1/s: a camera-tracked box trembles; the ball feels its turn smoothed
+        const float MaxBallSpeed = 0.45f;  // m/s: a heavy ball in a small box never races
         const string BestKeyPrefix = "TekkyuAR.Best.";
 
         enum State { Ready, Playing, Cleared }
@@ -46,6 +48,8 @@ namespace TekkyuAR
         Transform physicsRoot;
         Transform goalMarker;
         BallSimulation ball;
+        BallSounds ballSounds;
+        ImpactStars stars;
         TekkyuHud hud;
         PhysicsMaterial surface;
         XRGrabInteractable grab;
@@ -81,15 +85,17 @@ namespace TekkyuAR
             Time.fixedDeltaTime = 1f / PhysicsRate;
             head = Camera.main
                 ?? throw new System.InvalidOperationException("TekkyuAR needs the XR rig camera tagged MainCamera.");
+            // A heavy steel ball: it grips and rolls, and barely bounces off a wall
             surface = new PhysicsMaterial("Tekkyu Steel")
             {
-                dynamicFriction = 0.25f,
-                staticFriction = 0.25f,
-                bounciness = 0.3f,
-                bounceCombine = PhysicsMaterialCombine.Average,
+                dynamicFriction = 0.4f,
+                staticFriction = 0.5f,
+                bounciness = 0.08f,
+                bounceCombine = PhysicsMaterialCombine.Minimum,
                 frictionCombine = PhysicsMaterialCombine.Average,
             };
             CreateCube();
+            stars = ImpactStars.Create(cube, materials.star);
             physicsRoot = new GameObject("Maze Physics") { layer = PhysicsLayer }.transform;
             physicsRoot.position = PhysicsOrigin;
             gameObject.AddComponent<HiddenHands>();
@@ -315,12 +321,13 @@ namespace TekkyuAR
             goalMarker = MazeCube.BuildVisual(maze, visualRoot, materials);
             MazeCube.BuildPhysics(maze, physicsRoot, surface, PhysicsLayer);
 
-            // Cells may differ a little per axis; keep the ball round, as wide as the thinnest cell allows
-            var visualBall = CreateVisualBall(Mathf.Min(cellSize.x, cellSize.y, cellSize.z) * MazeCube.BallRadius * 2f);
-            var body = CreatePhysicsBall();
-            ball.Init(cube, physicsRoot, visualBall, body, cellSize);
-            var meanCell = (cellSize.x + cellSize.y + cellSize.z) / 3f;
-            body.GetComponent<ImpactSound>().Init(visualBall.GetComponent<AudioSource>(), meanCell);
+            // Cells may differ a little per axis; the ball stays round, 18 mm across in the thinnest cell
+            var radiusCells = MazeCube.BallRadiusCells(cellSize);
+            var thinnest = Mathf.Min(cellSize.x, cellSize.y, cellSize.z);
+            var visualBall = CreateVisualBall(radiusCells * 2f * thinnest);
+            var body = CreatePhysicsBall(radiusCells, MaxBallSpeed / thinnest);
+            ball.Init(cube, physicsRoot, visualBall, body, cellSize, ballSounds);
+            body.GetComponent<BallContacts>().Hit += OnBallHit;
             ResetBall();
             hud.SetBest(LoadBest());
             PlaceHud(extent);
@@ -341,30 +348,37 @@ namespace TekkyuAR
             go.transform.localScale = Vector3.one * diameter;
             shownBall = go.transform;
             go.GetComponent<MeshRenderer>().sharedMaterial = materials.ball;
-            var audio = go.AddComponent<AudioSource>();
-            audio.playOnAwake = false;
-            audio.spatialBlend = 1f;
-            audio.minDistance = 0.3f;
+            ballSounds = BallSounds.Create(go);
             return go.transform;
         }
 
-        Rigidbody CreatePhysicsBall()
+        /// <param name="radius">In cells.</param>
+        /// <param name="maxSpeed">In cells per second.</param>
+        Rigidbody CreatePhysicsBall(float radius, float maxSpeed)
         {
             var go = new GameObject("Ball Body") { layer = PhysicsLayer };
             go.transform.SetParent(physicsRoot, false);
             var sphere = go.AddComponent<SphereCollider>();
-            sphere.radius = MazeCube.BallRadius;
+            sphere.radius = radius;
             sphere.sharedMaterial = surface;
             var body = go.AddComponent<Rigidbody>();
             body.useGravity = false; // gravity comes from the cube's frame
-            body.mass = 1f;
-            body.linearDamping = 0.15f;
-            body.angularDamping = 0.3f;
+            body.mass = 0.024f;      // 18 mm of steel
+            body.linearDamping = 0.6f;
+            body.angularDamping = 0.8f;
             body.interpolation = RigidbodyInterpolation.Interpolate;
             body.collisionDetectionMode = CollisionDetectionMode.ContinuousDynamic;
-            body.maxLinearVelocity = 30f;
-            go.AddComponent<ImpactSound>();
+            body.maxLinearVelocity = maxSpeed;
+            go.AddComponent<BallContacts>();
             return body;
+        }
+
+        /// <summary>The ball struck a wall: a knock, and stars out of the wall where it struck.</summary>
+        void OnBallHit(Vector3 point, Vector3 normal, float speed)
+        {
+            if (ball.Paused) return;
+            ballSounds.Knock(speed);
+            stars.Burst(ball.ToCube(point), ball.DirectionToCube(normal), speed);
         }
 
         void OnGrabbed(SelectEnterEventArgs args)
@@ -489,8 +503,9 @@ namespace TekkyuAR
             grab.enabled = !boxMode;
             visualRoot.gameObject.SetActive(!boxMode || tracker.HasPose);
             if (shownBall != null) shownBall.gameObject.SetActive(!boxMode || tracker.HasPose);
-            // A camera-tracked box jitters; its measured acceleration would shake the ball
+            // A camera-tracked box jitters; its measured acceleration would shake the ball, its turn would shiver it
             ball.InertiaScale = boxMode ? 0f : virtualInertia;
+            ball.TiltSmoothing = boxMode ? BoxTiltSmoothing : 0f;
             BuildMaze();
             hud.SetButtonLabel(LearnButtonIndex, boxMode ? "Learn" : DimensionsLabel());
             hud.SetButtonLabel(CalibButtonIndex, boxMode ? "Calib" : "Here");
@@ -534,7 +549,7 @@ namespace TekkyuAR
             if (goalMarker == null) return;
             var speed = state == State.Cleared ? 12f : 3f;
             var pulse = 1f + 0.15f * Mathf.Sin(Time.time * speed);
-            goalMarker.localScale = Vector3.one * (0.6f * pulse);
+            goalMarker.localScale = Vector3.one * (MazeCube.GoalMarkerSize * pulse);
         }
 
         bool Escaped(Vector3 local)

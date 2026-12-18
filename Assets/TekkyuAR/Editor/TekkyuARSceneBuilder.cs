@@ -51,6 +51,8 @@ namespace TekkyuAR.Editor
             m.FindPropertyRelative("ball").objectReferenceValue = materials.ball;
             m.FindPropertyRelative("start").objectReferenceValue = materials.start;
             m.FindPropertyRelative("goal").objectReferenceValue = materials.goal;
+            m.FindPropertyRelative("wallEdge").objectReferenceValue = materials.wallEdge;
+            m.FindPropertyRelative("star").objectReferenceValue = materials.star;
             so.FindProperty("boxTrackerSource").objectReferenceValue = AddBoxTracker(game.gameObject);
             so.ApplyModifiedPropertiesWithoutUndo();
 
@@ -90,12 +92,16 @@ namespace TekkyuAR.Editor
                 AssetDatabase.CreateFolder("Assets/TekkyuAR", "Materials");
             var result = new MazeMaterials
             {
-                innerWall = Lit("Inner Wall", new Color(0.55f, 0.85f, 1f, 0.22f), new Color(0.08f, 0.18f, 0.25f), 0f, 0.6f),
-                outerWall = Lit("Outer Wall", new Color(0.7f, 0.9f, 1f, 0.1f), new Color(0.03f, 0.06f, 0.08f), 0f, 0.6f),
+                // Inner walls are what the player steers around: clearly coloured, with a bright outline.
+                // Outer walls are the real box: barely there, so the maze inside shows through.
+                innerWall = Lit("Inner Wall", new Color(0.45f, 0.8f, 1f, 0.5f), new Color(0.15f, 0.35f, 0.5f), 0f, 0.6f),
+                outerWall = Lit("Outer Wall", new Color(0.7f, 0.9f, 1f, 0.06f), new Color(0.03f, 0.06f, 0.08f), 0f, 0.6f),
                 edge = Unlit("Edge", new Color(0.85f, 0.95f, 1f)),
                 ball = Lit("Steel Ball", new Color(0.9f, 0.9f, 0.92f, 1f), new Color(0.5f, 0.5f, 0.52f), 0.5f, 0.85f),
                 start = Lit("Start", new Color(0.35f, 0.6f, 1f, 0.45f), new Color(0.1f, 0.25f, 0.6f), 0f, 0.5f),
-                goal = Lit("Goal", new Color(0.35f, 1f, 0.5f, 0.55f), new Color(0.15f, 0.7f, 0.25f), 0f, 0.5f),
+                goal = Unlit("Goal", new Color(0.3f, 1f, 0.35f)),
+                wallEdge = Unlit("Wall Edge", new Color(0.45f, 0.9f, 1f)),
+                star = Additive("Impact Star"),
             };
             AssetDatabase.SaveAssets();
             return result;
@@ -113,6 +119,18 @@ namespace TekkyuAR.Editor
             material.SetColor("_EmissionColor", emission);
             material.EnableKeyword("_EMISSION");
             material.globalIlluminationFlags = MaterialGlobalIlluminationFlags.RealtimeEmissive;
+            BaseShaderGUI.SetMaterialKeywords(material);
+            EditorUtility.SetDirty(material);
+            return material;
+        }
+
+        /// <summary>Particles added to the view: bright on see-through glasses, and black is clear. The star picture is set at run time.</summary>
+        static Material Additive(string name)
+        {
+            var material = LoadOrCreate(name, "Universal Render Pipeline/Particles/Unlit");
+            material.SetFloat("_Surface", 1f); // transparent
+            material.SetFloat("_Blend", 2f);   // additive
+            material.SetColor("_BaseColor", Color.white);
             BaseShaderGUI.SetMaterialKeywords(material);
             EditorUtility.SetDirty(material);
             return material;

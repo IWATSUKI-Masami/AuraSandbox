@@ -151,3 +151,11 @@ crashlytics-build.properties
 # Turns on TekkyuAR.Vision where OpenCV for Unity is imported (written by TekkyuAR/Editor/OpenCvSwitch.cs)
 /Assets/csc.rsp
 /Assets/csc.rsp.meta
+
+# Downloaded or AI-generated asset candidates (third-party licences: never published)
+/UnityCliGeneratedAssets/
+# Sound effects from 効果音ラボ (soundeffect-lab.info): their terms forbid redistributing the files
+/Assets/TekkyuAR/Resources/Sounds/
+/Assets/TekkyuAR/Resources/Sounds.meta
+# The Resources folder holds only those sounds for now
+/Assets/TekkyuAR/Resources.meta

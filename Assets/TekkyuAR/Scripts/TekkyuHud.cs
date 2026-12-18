@@ -9,6 +9,8 @@ namespace TekkyuAR
     /// The time display and buttons, a small world-space panel that floats above the cube and
     /// turns to the head. The hand rays press its buttons through the XR UI input module.
     /// Text is light on a faint background: dark colours are invisible on see-through glasses.
+    /// Every text is given in English and shown in the language chosen with the small button at
+    /// the top right (<see cref="Loc"/>).
     /// </summary>
     public sealed class TekkyuHud : MonoBehaviour
     {
@@ -44,6 +46,14 @@ namespace TekkyuAR
         const float TagAlongAngle = 35f; // degrees off the view before the panel comes back
         int shownHundredths = -1;
 
+        Font latinFont;
+        Font japaneseFont; // a font of the system with the Japanese characters; null where there is none
+        string statusSource = "";
+        string[] labelSources;
+        float? bestSeconds;
+        Text languageLabel;
+        Text[] allTexts;
+
         public static TekkyuHud Create(Font font, Camera head, (string label, UnityAction action)[] buttons)
         {
             var go = new GameObject("Tekkyu HUD", typeof(RectTransform));
@@ -58,13 +68,19 @@ namespace TekkyuAR
 
             var hud = go.AddComponent<TekkyuHud>();
             hud.head = head.transform;
+            hud.latinFont = font;
+            hud.japaneseFont = FindJapaneseFont();
             var background = CreateRect("Background", rect, Vector2.zero, Vector2.one, Vector2.zero, Vector2.zero);
             background.gameObject.AddComponent<Image>().color = Background;
 
             hud.timeText = CreateText(font, rect, "Time", 64, TextAnchor.MiddleLeft, TextColor,
                 new Vector2(0f, 0.6f), new Vector2(0.55f, 1f));
             hud.bestText = CreateText(font, rect, "Best", 30, TextAnchor.MiddleRight, AccentColor,
-                new Vector2(0.55f, 0.6f), new Vector2(1f, 1f));
+                new Vector2(0.45f, 0.6f), new Vector2(0.8f, 1f));
+            // The label names the language it switches to, so it is always in that language's script
+            hud.languageLabel = CreateButton(font, rect, "", () => Loc.IsJapanese = !Loc.IsJapanese,
+                new Vector2(0.8f, 0.64f), new Vector2(1f, 0.98f));
+            hud.languageLabel.fontSize = 26;
             hud.statusText = CreateText(font, rect, "Status", 28, TextAnchor.MiddleLeft, TextColor,
                 new Vector2(0f, 0.36f), new Vector2(1f, 0.6f));
 
@@ -72,6 +88,7 @@ namespace TekkyuAR
             hud.buttonImages = new Image[buttons.Length];
             hud.buttonActive = new bool[buttons.Length];
             hud.flashUntil = new float[buttons.Length];
+            hud.labelSources = new string[buttons.Length];
             for (var i = 0; i < buttons.Length; i++)
             {
                 var x0 = (float)i / buttons.Length;
@@ -82,7 +99,11 @@ namespace TekkyuAR
                 hud.buttonLabels[i] = CreateButton(font, rect, buttons[i].label, () => { hud.Flash(index); action(); },
                     new Vector2(x0, 0f), new Vector2(x1, 0.34f));
                 hud.buttonImages[i] = hud.buttonLabels[i].transform.parent.GetComponent<Image>();
+                hud.labelSources[i] = buttons[i].label;
             }
+            hud.allTexts = go.GetComponentsInChildren<Text>(true);
+            Loc.Changed += hud.ShowLanguage;
+            hud.ShowLanguage();
             return hud;
         }
 
@@ -116,9 +137,62 @@ namespace TekkyuAR
             shownHundredths = hundredths;
             timeText.text = FormatTime(seconds);
         }
-        public void SetBest(float? seconds) => bestText.text = seconds.HasValue ? $"BEST {FormatTime(seconds.Value)}" : "BEST --:--.--";
-        public void SetStatus(string text) { if (statusText.text != text) statusText.text = text; }
-        public void SetButtonLabel(int index, string text) => buttonLabels[index].text = text;
+        public void SetBest(float? seconds)
+        {
+            bestSeconds = seconds;
+            bestText.text = $"{Loc.Text("BEST")} {(seconds.HasValue ? FormatTime(seconds.Value) : "--:--.--")}";
+        }
+
+        /// <summary>The message in English; it is shown in the chosen language.</summary>
+        public void SetStatus(string text)
+        {
+            if (statusSource == text) return;
+            statusSource = text;
+            statusText.text = Loc.Text(text);
+        }
+
+        public void SetButtonLabel(int index, string text)
+        {
+            labelSources[index] = text;
+            buttonLabels[index].text = Loc.Text(text);
+        }
+
+        /// <summary>Shows every text again in the language now chosen.</summary>
+        void ShowLanguage()
+        {
+            var font = Loc.IsJapanese && japaneseFont != null ? japaneseFont : latinFont;
+            foreach (var text in allTexts) text.font = font;
+            statusText.text = Loc.Text(statusSource);
+            for (var i = 0; i < labelSources.Length; i++) buttonLabels[i].text = Loc.Text(labelSources[i]);
+            SetBest(bestSeconds);
+            languageLabel.font = japaneseFont != null ? japaneseFont : latinFont;
+            languageLabel.text = Loc.IsJapanese || japaneseFont != null ? Loc.OtherLanguageLabel : "JA";
+        }
+
+        void OnDestroy() => Loc.Changed -= ShowLanguage;
+
+        static readonly string[] JapaneseFontNames =
+        {
+            "Noto Sans CJK JP", "Noto Sans JP", "Noto Sans CJK", "Yu Gothic UI", "Meiryo UI", "Meiryo", "MS Gothic",
+        };
+
+        /// <summary>
+        /// The built-in font has no Japanese characters. AURA has Noto Sans CJK; the Editor on Windows
+        /// has Yu Gothic or Meiryo. Null when the system has none of them.
+        /// </summary>
+        static Font FindJapaneseFont()
+        {
+            var installed = Font.GetOSInstalledFontNames();
+            foreach (var wanted in JapaneseFontNames)
+            foreach (var name in installed)
+            {
+                if (name.IndexOf(wanted, System.StringComparison.OrdinalIgnoreCase) < 0) continue;
+                Debug.Log($"[TekkyuAR] Japanese font: {name}");
+                return Font.CreateDynamicFontFromOSFont(name, 32);
+            }
+            Debug.LogWarning($"[TekkyuAR] No Japanese font among {installed.Length} system fonts: {string.Join(", ", installed)}");
+            return null;
+        }
 
         /// <summary>Lights a button while its mode runs (Learn while learning, Calib while calibrating).</summary>
         public void SetButtonActive(int index, bool active)
