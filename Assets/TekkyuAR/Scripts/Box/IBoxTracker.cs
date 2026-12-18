@@ -27,6 +27,13 @@ namespace TekkyuAR.Box
         /// <summary>The latest raw sighting of the box: its pose in the camera frame and the head pose when the frame was taken.</summary>
         bool TryGetLatestSighting(out Pose boxInCamera, out Pose headAtCapture, out float time);
 
+        /// <summary>True while the lens is measured with the printed board; the box is not followed meanwhile.</summary>
+        bool IsMeasuringLens { get; }
+        /// <summary>While measuring: what to do next; afterwards: how it ended.</summary>
+        string LensStatus { get; }
+        void StartLensMeasurement();
+        void StopLensMeasurement();
+
         void StartLearning();
         void ForgetModel();
         event Action<BoxModel> ModelLearned;

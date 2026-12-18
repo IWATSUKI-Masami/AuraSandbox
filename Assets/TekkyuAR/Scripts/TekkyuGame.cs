@@ -103,7 +103,7 @@ namespace TekkyuAR
             }
             hud = TekkyuHud.Create(font, head, new (string, UnityAction)[]
             {
-                ("New", NewMaze), ("Reset", ResetBall), ("", ThirdButton), ("", FourthButton), ("", ToggleMode),
+                ("New", NewMaze), ("Reset", ResetBall), ("", ThirdButton), ("", FourthButton), ("", LensButton), ("", ToggleMode),
             });
             fitGuide = BoxGuide.Create("Calibration Box", cube, materials.edge);
             demoGuide = BoxGuide.Create("How To Turn The Box", null, materials.edge);
@@ -135,11 +135,17 @@ namespace TekkyuAR
         /// What the box is doing now. Only Play moves the ball and the clock: the box is turned around
         /// while learning and while calibrating, and the ball must not roll off then.
         /// </summary>
-        enum BoxStep { Play, Learn, Calibrate, Lost }
+        enum BoxStep { Play, Learn, Calibrate, Lens, Lost }
+
+        const int LearnButtonIndex = 2, CalibButtonIndex = 3, LensButtonIndex = 4, ModeButtonIndex = 5;
+        const float LensMessageSeconds = 8f;
+        float lensMessageUntil = -1f;
+        bool wasMeasuringLens;
 
         BoxStep CurrentStep()
         {
             if (!boxMode) return BoxStep.Play;
+            if (tracker.IsMeasuringLens) return BoxStep.Lens;
             if (tracker.Model == null) return BoxStep.Learn;
             if (calibrator.IsActive) return BoxStep.Calibrate;
             return tracker.IsTracking ? BoxStep.Play : BoxStep.Lost;
@@ -150,11 +156,13 @@ namespace TekkyuAR
         {
             var step = CurrentStep();
             if (ball.IsReady) ball.Paused = step != BoxStep.Play;
-            hud.SetButtonActive(2, boxMode && step == BoxStep.Learn);
-            hud.SetButtonActive(3, boxMode && step == BoxStep.Calibrate);
+            hud.SetButtonActive(LearnButtonIndex, boxMode && step == BoxStep.Learn);
+            hud.SetButtonActive(CalibButtonIndex, boxMode && step == BoxStep.Calibrate);
+            hud.SetButtonActive(LensButtonIndex, boxMode && step == BoxStep.Lens);
             demoGuide.gameObject.SetActive(boxMode && step == BoxStep.Learn);
             if (!boxMode) { fitGuide.gameObject.SetActive(false); return; }
-            hud.SetButtonLabel(3, step == BoxStep.Calibrate ? "Stop" : "Calib");
+            hud.SetButtonLabel(CalibButtonIndex, step == BoxStep.Calibrate ? "Stop" : "Calib");
+            hud.SetButtonLabel(LensButtonIndex, step == BoxStep.Lens ? "Stop" : "Lens");
             if (step == BoxStep.Learn) TurnDemo();
         }
 
@@ -204,11 +212,24 @@ namespace TekkyuAR
         /// <summary>Box mode: the maze sits in the real box; the clock starts when the ball leaves the start.</summary>
         void FollowBox()
         {
+            // How the lens measurement ended stays on the panel for a while
+            if (wasMeasuringLens && !tracker.IsMeasuringLens) lensMessageUntil = Time.time + LensMessageSeconds;
+            wasMeasuringLens = tracker.IsMeasuringLens;
+            if (tracker.IsMeasuringLens)
+            {
+                // The maze and the wire boxes would cover the sheet
+                visualRoot.gameObject.SetActive(false);
+                if (shownBall != null) shownBall.gameObject.SetActive(false);
+                fitGuide.gameObject.SetActive(false);
+                hud.SetStatus($"LENS {tracker.LensStatus}");
+                return;
+            }
+            if (Time.time < lensMessageUntil) hud.SetStatus(tracker.LensStatus);
             if (tracker.Model == null)
             {
                 fitGuide.gameObject.SetActive(false);
                 var (faces, markers) = tracker.LearningProgress;
-                hud.SetStatus($"LEARN {faces}/{BoxModelBuilder.FaceCount}: {tracker.LearningHint}");
+                Say($"LEARN {faces}/{BoxModelBuilder.FaceCount}: {tracker.LearningHint}");
                 return;
             }
             // While calibrating, the maze would hide the corners: a wire box of the same size stands in for it
@@ -216,20 +237,26 @@ namespace TekkyuAR
             visualRoot.gameObject.SetActive(showMaze);
             if (shownBall != null) shownBall.gameObject.SetActive(showMaze);
             fitGuide.gameObject.SetActive(tracker.HasPose && calibrator.IsActive);
-            if (!tracker.HasPose) { hud.SetStatus("Show the box's markers to the camera"); return; }
+            if (!tracker.HasPose) { Say("Show the box's markers to the camera"); return; }
             var pose = tracker.BoxInWorld;
             cube.SetPositionAndRotation(pose.position, pose.rotation);
             if (calibrator.IsActive) ShowCalibrationBox();
-            if (calibrator.IsActive) hud.SetStatus($"CALIB: touch the orange corner, hold ({calibrator.Count}/{MountCalibrator.Touches})");
-            else if (calibrator.Failed) hud.SetStatus(calibrator.Status);
-            else if (!tracker.IsTracking) hud.SetStatus("Paused: show the box's markers to the camera");
-            else if (state == State.Ready) hud.SetStatus("Tilt the box to roll the ball");
+            if (calibrator.IsActive) Say($"CALIB: touch the orange corner, hold ({calibrator.Count}/{MountCalibrator.Touches})");
+            else if (calibrator.Failed) Say(calibrator.Status);
+            else if (!tracker.IsTracking) Say("Paused: show the box's markers to the camera");
+            else if (state == State.Ready) Say("Tilt the box to roll the ball");
             if (state == State.Ready && tracker.IsTracking && maze != null && ball.IsReady
                 && MazeCube.CellAt(maze, ball.LocalPosition) != maze.Start)
             {
                 state = State.Playing;
-                hud.SetStatus("Roll the ball to the green goal");
+                Say("Roll the ball to the green goal");
             }
+        }
+
+        /// <summary>A box-mode status, unless the end of a lens measurement is still being shown.</summary>
+        void Say(string text)
+        {
+            if (Time.time >= lensMessageUntil) hud.SetStatus(text);
         }
 
         // Checked at every physics step: a ball falling through the goal cell is there for only a few steps
@@ -392,7 +419,7 @@ namespace TekkyuAR
         {
             mazeSize = mazeSize >= 5 ? Maze.MinSize + 1 : mazeSize + 1;
             BuildMaze();
-            hud.SetButtonLabel(2, DimensionsLabel());
+            hud.SetButtonLabel(LearnButtonIndex, DimensionsLabel());
         }
 
         // Virtual cube: size / move it here. Real box: learn it again / calibrate the camera.
@@ -400,6 +427,7 @@ namespace TekkyuAR
         {
             if (!boxMode) { CycleSize(); return; }
             calibrator.Cancel();
+            tracker.StopLensMeasurement();
             tracker.ForgetModel();
             BuildMaze();
             Debug.Log("[TekkyuAR] Button: Learn");
@@ -417,9 +445,26 @@ namespace TekkyuAR
                 return;
             }
             if (tracker.Model == null) { hud.SetStatus("Learn the box first"); return; }
+            tracker.StopLensMeasurement();
             calibTarget = -1;
             calibrator.Begin(tracker);
             Debug.Log("[TekkyuAR] Button: Calib start");
+        }
+
+        /// <summary>Measures the lens with the printed board; the same button stops it.</summary>
+        void LensButton()
+        {
+            if (!boxMode) return;
+            if (tracker.IsMeasuringLens)
+            {
+                tracker.StopLensMeasurement();
+                Debug.Log("[TekkyuAR] Button: Lens stop");
+                return;
+            }
+            calibrator.Cancel();
+            lensMessageUntil = -1f;
+            tracker.StartLensMeasurement();
+            Debug.Log("[TekkyuAR] Button: Lens start");
         }
 
         void ToggleMode()
@@ -427,6 +472,7 @@ namespace TekkyuAR
             if (tracker == null) return;
             boxMode = !boxMode;
             calibrator.Cancel();
+            tracker.StopLensMeasurement();
             ApplyMode();
             if (!boxMode) PlaceInFront();
         }
@@ -446,9 +492,10 @@ namespace TekkyuAR
             // A camera-tracked box jitters; its measured acceleration would shake the ball
             ball.InertiaScale = boxMode ? 0f : virtualInertia;
             BuildMaze();
-            hud.SetButtonLabel(2, boxMode ? "Learn" : DimensionsLabel());
-            hud.SetButtonLabel(3, boxMode ? "Calib" : "Here");
-            hud.SetButtonLabel(4, tracker == null ? "" : boxMode ? "Cube" : "Box");
+            hud.SetButtonLabel(LearnButtonIndex, boxMode ? "Learn" : DimensionsLabel());
+            hud.SetButtonLabel(CalibButtonIndex, boxMode ? "Calib" : "Here");
+            hud.SetButtonLabel(LensButtonIndex, boxMode ? "Lens" : "");
+            hud.SetButtonLabel(ModeButtonIndex, tracker == null ? "" : boxMode ? "Cube" : "Box");
         }
 
         /// <summary>Whole cells on each side of a box, each close to the wanted size.</summary>

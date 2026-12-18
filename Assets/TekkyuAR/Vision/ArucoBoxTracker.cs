@@ -39,11 +39,15 @@ namespace TekkyuAR.Vision
         const string ModelKey = "TekkyuAR.BoxModel";
         const float MinMarkerDiagonal = 35f; // pixels: a side of about 25 px
         const string MountKey = "TekkyuAR.CameraMount";
+        const string LensKey = "TekkyuAR.Lens";
 
         WebCamTexture webcam;
         Color32[] pixels;
         Mat rgba, gray, cameraMatrix;
-        MatOfDouble noDistortion;
+        MatOfDouble distortion;
+        CameraIntrinsics intrinsics;
+        CameraIntrinsics? savedLens;
+        LensCalibrator lens;
         ArucoDetector detector;
         readonly List<Mat> corners = new List<Mat>();
         readonly Mat ids = new Mat();
@@ -91,6 +95,28 @@ namespace TekkyuAR.Vision
         CameraMount mount = CameraMount.Default;
         public event Action<BoxModel> ModelLearned;
 
+        public bool IsMeasuringLens => lens != null;
+        public string LensStatus { get; private set; } = "";
+
+        /// <summary>Starts measuring the lens: the box is not followed until it ends.</summary>
+        public void StartLensMeasurement()
+        {
+            if (detector == null) { LensStatus = "The camera is not ready yet"; return; }
+            lens?.Dispose();
+            lens = new LensCalibrator(webcam.width, webcam.height);
+            LensStatus = "Hold the whole sheet 30-50 cm away";
+            Debug.Log($"[TekkyuAR] Lens measurement started (now {intrinsics})");
+        }
+
+        public void StopLensMeasurement()
+        {
+            if (lens == null) return;
+            lens.Dispose();
+            lens = null;
+            LensStatus = "Lens measurement stopped";
+            Debug.Log("[TekkyuAR] Lens measurement stopped");
+        }
+
         public bool TryGetLatestSighting(out Pose boxInCamera, out Pose headAtCapture, out float time)
         {
             boxInCamera = latestBoxInCamera; headAtCapture = latestHead; time = latestTime;
@@ -134,7 +160,7 @@ namespace TekkyuAR.Vision
             webcam.Play();
             while (webcam.width <= 16) yield return null;
             SetUpOpenCv(webcam.width, webcam.height);
-            Debug.Log($"[TekkyuAR] Camera '{device}' {webcam.width}x{webcam.height}, fx {focalOverWidth * webcam.width:F0}px, " +
+            Debug.Log($"[TekkyuAR] Camera '{device}' {webcam.width}x{webcam.height}, lens {intrinsics}, " +
                 $"rotation {webcam.videoRotationAngle}, mirrored {webcam.videoVerticallyMirrored}");
         }
 
@@ -149,15 +175,24 @@ namespace TekkyuAR.Vision
             pixels = new Color32[width * height];
             rgba = new Mat(height, width, CvType.CV_8UC4);
             gray = new Mat(height, width, CvType.CV_8UC1);
-            var f = focalOverWidth * width;
             cameraMatrix = new Mat(3, 3, CvType.CV_64FC1);
-            cameraMatrix.put(0, 0, f, 0, width * 0.5, 0, f, height * 0.5, 0, 0, 1);
-            noDistortion = new MatOfDouble(0, 0, 0, 0, 0);
+            distortion = new MatOfDouble(0, 0, 0, 0, 0);
+            // A measured lens only fits the image size it was measured at
+            ApplyIntrinsics(savedLens is { } lensSaved && lensSaved.Fits(width, height)
+                ? lensSaved : CameraIntrinsics.Guess(width, height, focalOverWidth));
             var parameters = new DetectorParameters();
             parameters.set_cornerRefinementMethod(Objdetect.CORNER_REFINE_SUBPIX);
             detector = new ArucoDetector(Objdetect.getPredefinedDictionary(Objdetect.DICT_4X4_50), parameters);
             rvecGuess = new Mat(3, 1, CvType.CV_64FC1);
             tvecGuess = new Mat(3, 1, CvType.CV_64FC1);
+        }
+
+        void ApplyIntrinsics(CameraIntrinsics value)
+        {
+            intrinsics = value;
+            cameraMatrix.put(0, 0, value.fx, 0, value.cx, 0, value.fy, value.cy, 0, 0, 1);
+            distortion.fromArray(value.distortion);
+            hasGuess = false; // the last pose was found with the old lens
         }
 
         void Update()
@@ -174,6 +209,7 @@ namespace TekkyuAR.Vision
             var captureTime = Time.time - frameLatency;
             OpenCVMatUnityUtils.WebCamTextureToMat(webcam, rgba, pixels);
             Imgproc.cvtColor(rgba, gray, Imgproc.COLOR_RGBA2GRAY);
+            if (lens != null) { MeasureLens(); return; }
             foreach (var c in corners) c.Dispose();
             corners.Clear();
             detector.detectMarkers(gray, corners, ids);
@@ -200,6 +236,41 @@ namespace TekkyuAR.Vision
                 if (Model != null) Track(found, headPose, captureTime);
             }
             LogStats(started.Elapsed.TotalMilliseconds, found);
+        }
+
+        void MeasureLens()
+        {
+            if (lens.Process(gray, cameraMatrix, distortion, Time.time))
+                Debug.Log($"[TekkyuAR] Lens view {lens.Progress}");
+            if (!lens.IsEnough)
+            {
+                LensStatus = $"{lens.Views}/{LensViewPicker.EnoughViews}: {(lens.LastCorners >= LensViewPicker.MinCorners ? lens.Hint : "Show the whole sheet")}";
+                return;
+            }
+            var measured = lens.Solve();
+            lens.Dispose();
+            lens = null;
+            if (!measured.IsPlausible(out var why))
+            {
+                LensStatus = $"Lens not saved: {why}";
+                Debug.LogWarning($"[TekkyuAR] Lens not saved ({why}): {measured}");
+                return;
+            }
+            ApplyIntrinsics(measured);
+            savedLens = measured;
+            PlayerPrefs.SetString(LensKey, JsonUtility.ToJson(new SavedLens(measured)));
+            // The old mount made up for the old lens: it is wrong now
+            Mount = CameraMount.Default;
+            LensStatus = $"Lens saved (fx {measured.fx:F0}, {measured.rms:F2} px): now Calib";
+            Debug.Log($"[TekkyuAR] Lens measured: {measured}");
+        }
+
+        /// <summary>JsonUtility does not keep a struct's array inside a nullable: a plain wrapper does.</summary>
+        [Serializable]
+        sealed class SavedLens
+        {
+            public CameraIntrinsics lens;
+            public SavedLens(CameraIntrinsics value) { lens = value; }
         }
 
         void Learn(Dictionary<int, Vector2[]> found)
@@ -306,7 +377,7 @@ namespace TekkyuAR.Vision
             var tvec = useGuess ? tvecGuess : new Mat(3, 1, CvType.CV_64FC1);
             try
             {
-                if (!Geometry.solvePnP(obj, img, cameraMatrix, noDistortion, rvec, tvec, useGuess, flag)) return false;
+                if (!Geometry.solvePnP(obj, img, cameraMatrix, distortion, rvec, tvec, useGuess, flag)) return false;
                 error = ReprojectionError(obj, img, rvec, tvec);
                 var r = new double[3]; var t = new double[3];
                 rvec.get(0, 0, r); tvec.get(0, 0, t);
@@ -336,7 +407,7 @@ namespace TekkyuAR.Vision
             using var errors = new Mat();
             using var rvec = new Mat();
             using var tvec = new Mat();
-            var count = Geometry.solvePnPGeneric(obj, img, cameraMatrix, noDistortion, rvecs, tvecs, false,
+            var count = Geometry.solvePnPGeneric(obj, img, cameraMatrix, distortion, rvecs, tvecs, false,
                 Geometry.SOLVEPNP_IPPE_SQUARE, rvec, tvec, errors);
             var error = new float[1]; // CV_32F
             for (var k = 0; k < count; k++)
@@ -366,7 +437,7 @@ namespace TekkyuAR.Vision
         double ReprojectionError(MatOfPoint3f obj, MatOfPoint2f img, Mat rvec, Mat tvec)
         {
             using var projected = new MatOfPoint2f();
-            Geometry.projectPoints(obj, rvec, tvec, cameraMatrix, noDistortion, projected);
+            Geometry.projectPoints(obj, rvec, tvec, cameraMatrix, distortion, projected);
             var a = projected.toArray();
             var b = img.toArray();
             double sum = 0;
@@ -388,6 +459,11 @@ namespace TekkyuAR.Vision
             {
                 var model = BoxModel.FromJson(PlayerPrefs.GetString(ModelKey));
                 if (model != null && model.markers.Count > 0 && Mathf.Approximately(model.markerLength, markerLength)) Model = learnedModel = model;
+            }
+            if (PlayerPrefs.HasKey(LensKey))
+            {
+                var saved = JsonUtility.FromJson<SavedLens>(PlayerPrefs.GetString(LensKey));
+                if (saved != null && saved.lens.IsPlausible(out _)) savedLens = saved.lens;
             }
             if (PlayerPrefs.HasKey(MountKey))
             {
@@ -417,7 +493,8 @@ namespace TekkyuAR.Vision
             if (webcam != null) { webcam.Stop(); Destroy(webcam); }
             foreach (var c in corners) c.Dispose();
             ids.Dispose();
-            rgba?.Dispose(); gray?.Dispose(); cameraMatrix?.Dispose(); noDistortion?.Dispose();
+            lens?.Dispose();
+            rgba?.Dispose(); gray?.Dispose(); cameraMatrix?.Dispose(); distortion?.Dispose();
             rvecGuess?.Dispose(); tvecGuess?.Dispose();
             detector?.Dispose();
         }

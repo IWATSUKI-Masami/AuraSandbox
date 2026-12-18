@@ -192,6 +192,63 @@ namespace TekkyuAR.Vision.Editor
             page.Append($"0.85 0.35 0 rg {F(x)} {F(0f)} m {F(x + 7f)} {F(0f)} l {F(x + 3.5f)} {F(8f)} l f\n");
         }
 
+        /// <summary>
+        /// A landscape A4 page with the ChArUco board that measures the lens (<see cref="LensBoard"/>). The squares
+        /// are read from OpenCV's own drawing of the board, so the print matches what the detector expects.
+        /// </summary>
+        [MenuItem("Tools/TekkyuAR/Make Lens Board Sheet")]
+        public static string MakeLensBoard()
+        {
+            pageHeight = LandscapeHeight;
+            try { return DrawLensBoard(); }
+            finally { pageHeight = PageHeight; }
+        }
+
+        static string DrawLensBoard()
+        {
+            const int pixelsPerModule = 4;
+            var columns = LensBoard.Columns * LensBoard.SquareModules;
+            var rows = LensBoard.Rows * LensBoard.SquareModules;
+            var module = LensBoard.SquareMillimetres / LensBoard.SquareModules;
+            var width = columns * module;
+            var height = rows * module;
+            var left = (LandscapeWidth - width) * 0.5f;
+            var top = 22f;
+            var page = new StringBuilder();
+            using var board = LensBoard.Create();
+            using var image = new Mat();
+            board.generateImage(new Size(columns * pixelsPerModule, rows * pixelsPerModule), image, 0, 1);
+            var pixel = new byte[1];
+            for (var row = 0; row < rows; row++)
+            {
+                // Runs of black modules on a row become one rectangle each
+                var start = -1;
+                for (var column = 0; column <= columns; column++)
+                {
+                    var black = false;
+                    if (column < columns)
+                    {
+                        image.get(row * pixelsPerModule + pixelsPerModule / 2, column * pixelsPerModule + pixelsPerModule / 2, pixel);
+                        black = pixel[0] < 128;
+                    }
+                    if (black && start < 0) start = column;
+                    if (!black && start >= 0)
+                    {
+                        Box(page, left + start * module, top + row * module, (column - start) * module, module, fill: true);
+                        start = -1;
+                    }
+                }
+            }
+            Text(page, left, top - 8f, 10f,
+                $"TekkyuAR lens board - ChArUco {LensBoard.Columns}x{LensBoard.Rows}, squares {LensBoard.SquareMillimetres:0} mm, ArUco 5x5_100. Print at 100% (actual size).");
+            var y = top + height + 7f;
+            Box(page, left, y, 100f, 2f, fill: true);
+            Text(page, left + 103f, y + 2f, 8f, $"100 mm: check it, and that a square is {LensBoard.SquareMillimetres:0} mm");
+            Text(page, left, y + 9f, 8f, "Glue it flat on cardboard: a bent sheet spoils the measurement.");
+            Text(page, left, y + 14f, 8f, "In TekkyuAR press Lens, then hold the board in view and follow the panel: move it to every part of the view, and tilt it every way.");
+            return Write($"Docs/TekkyuAR_LensBoard_{LensBoard.Columns}x{LensBoard.Rows}_{LensBoard.SquareMillimetres:0}mm.pdf", LandscapeWidth, LandscapeHeight, page.ToString());
+        }
+
         static string F(float v) => v.ToString("0.###", CultureInfo.InvariantCulture);
 
         /// <summary>A panel: its cut outline, its markers at their places, and its name with ^ on the left.</summary>
