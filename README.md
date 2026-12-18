@@ -91,6 +91,9 @@ $adb = "C:\Program Files\Unity\Hub\Editor\6000.6.11f1\Editor\Data\PlaybackEngine
 SMDLab の [TekkyuAR (2013)](https://www.youtube.com/watch?v=R0BPjAOxSRo)（紙の箱のマーカーに AR の立体迷路を重ね、箱を回して鉄球を転がす）を
 AURA 向けに作り直したもの。紙の箱の代わりに、目の前に浮かぶ透明なキューブを手でつかんで回す。
 
+- **デモ動画（AURA 版）**：[TekkyuAR × XREAL AURA](https://www.youtube.com/watch?v=lewD-XjMsFY)
+  （マーカーを貼ったティッシュ箱に迷路を重ね、箱の中・ふたの上・ピラミッドの 3 ステージを遊ぶ。AURA 本体の画面録画）
+
 - **遊び方**：キューブを片手か両手でつかんで回す（つかみ直して回し続けられる）。鉄球は実際の重力の向きに転がり、
   青い球（スタート）から緑の球（ゴール）まで運ぶとクリア。最初につかんだ時に計測が始まり、サイズごとのベストタイムが端末に残る。
   クリアの 3 秒後に新しい迷路になる
